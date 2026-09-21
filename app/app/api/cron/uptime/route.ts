@@ -3,6 +3,21 @@ import { prisma } from "@/lib/prisma"
 import { createAlarm } from "@/lib/alarms"
 import { requireCronSecret } from "@/lib/cron-auth"
 
+// Normalize a stored domain into a safe https URL for a HEAD check. Guards
+// against values that aren't bare hostnames: an email address entered by
+// mistake ("contactus@example.org" — fetch() rejects the userinfo as URL
+// credentials and throws), or a value that already carries a scheme/path.
+// Returns null when there's no usable host, so the caller skips instead of
+// throwing. Fixed 2026-09-21 after a row held an email in the domain field.
+function toCheckUrl(raw: string): string | null {
+  let host = (raw || "").trim()
+  host = host.replace(/^[a-z][a-z0-9+.-]*:\/\//i, "") // strip scheme
+  host = host.replace(/^[^@/]*@/, "")                    // strip userinfo (email-style)
+  host = host.split("/")[0].split("?")[0].trim()         // drop path/query
+  if (!host || !host.includes(".") || /\s/.test(host)) return null
+  return `https://${host}`
+}
+
 export async function GET(req: Request) {
   const denied = requireCronSecret(req)
   if (denied) return denied
@@ -15,11 +30,21 @@ export async function GET(req: Request) {
   const results: { domain: string; status: number | null; responseMs: number | null; up: boolean; error?: string }[] = []
 
   for (const site of websites) {
-    const url = site.domain.startsWith("http") ? site.domain : `https://${site.domain}`
+    const url = toCheckUrl(site.domain)
     const start = Date.now()
     let status: number | null = null
     let up = false
     let errorMsg: string | undefined
+
+    // Unusable value (e.g. an email address or empty): record and skip, never throw.
+    if (!url) {
+      await prisma.website.update({
+        where: { id: site.id },
+        data: { httpStatus: null, responseTimeMs: null, isUp: false, uptimeCheckedAt: new Date() },
+      })
+      results.push({ domain: site.domain, status: null, responseMs: null, up: false, error: "Invalid domain value (not a hostname)" })
+      continue
+    }
 
     try {
       const controller = new AbortController()
