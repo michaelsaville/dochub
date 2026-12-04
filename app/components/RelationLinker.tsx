@@ -32,6 +32,9 @@ type Props = {
   confirmUnlink?: boolean
   /** If set, picker shows a "+ Create new" link at the bottom that opens in a new tab. */
   createHref?: string
+  /** If set, picker shows a "+ Create new" button that swaps the list for this
+      inline form. Call onCreated(newId) to link the new record and close. */
+  renderCreate?: (ctx: { onCreated: (id: string) => Promise<void>; onCancel: () => void }) => React.ReactNode
   maxVisible?: number
   /** Optional shape adapter — picker fetches raw rows, this maps them to PickerOption.
       When omitted, the response must already match PickerOption[]. */
@@ -88,6 +91,7 @@ export default function RelationLinker({
   clientScope,
   confirmUnlink = false,
   createHref,
+  renderCreate,
   maxVisible = 8,
   mapOption,
 }: Props) {
@@ -189,6 +193,7 @@ export default function RelationLinker({
           searchEndpoint={searchEndpoint}
           alreadyLinkedIds={new Set(currentLinks.map(l => l.id))}
           createHref={createHref}
+          renderCreate={renderCreate}
           clientScope={clientScope}
           mapOption={mapOption}
           onClose={() => setPickerOpen(false)}
@@ -208,7 +213,7 @@ export default function RelationLinker({
 }
 
 function PickerModal({
-  title, itemNoun, searchEndpoint, alreadyLinkedIds, createHref, clientScope,
+  title, itemNoun, searchEndpoint, alreadyLinkedIds, createHref, renderCreate, clientScope,
   mapOption, onClose, onLink,
 }: {
   title: string
@@ -216,6 +221,7 @@ function PickerModal({
   searchEndpoint: string
   alreadyLinkedIds: Set<string>
   createHref?: string
+  renderCreate?: Props["renderCreate"]
   clientScope?: string
   mapOption?: (raw: any) => PickerOption
   onClose: () => void
@@ -226,6 +232,7 @@ function PickerModal({
   const [loading, setLoading] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [linking, setLinking] = useState(false)
+  const [creating, setCreating] = useState(false)
 
   useEffect(() => {
     let cancelled = false
@@ -290,6 +297,11 @@ function PickerModal({
           <h3 style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>{title}</h3>
           <button type="button" onClick={onClose} style={{ ...addBtn, color: "var(--color-text-muted)" }}>✕</button>
         </div>
+        {creating && renderCreate ? (
+          <div style={{ overflowY: "auto", flex: 1 }}>
+            {renderCreate({ onCreated: async (id) => { await onLink([id]) }, onCancel: () => setCreating(false) })}
+          </div>
+        ) : (<>
         <input
           autoFocus
           type="search"
@@ -346,7 +358,11 @@ function PickerModal({
             )
           })}
         </div>
-        {createHref && (
+        {renderCreate ? (
+          <button type="button" onClick={() => setCreating(true)} style={{ ...addBtn, textAlign: "left", marginTop: 10, paddingTop: 8, borderTop: "0.5px solid var(--color-border-tertiary)", fontSize: 13 }}>
+            + Create new {itemNoun}
+          </button>
+        ) : createHref && (
           <a href={createHref} target="_blank" rel="noopener noreferrer" style={{ marginTop: 10, paddingTop: 8, borderTop: "0.5px solid var(--color-border-tertiary)", fontSize: 13, color: "var(--color-accent)", textDecoration: "none" }}>
             + Create new {itemNoun} ↗
           </a>
@@ -364,6 +380,7 @@ function PickerModal({
             {linking ? "Linking…" : selected.size === 0 ? "Link" : `Link ${selected.size}`}
           </button>
         </div>
+        </>)}
       </div>
     </div>
   )

@@ -6,6 +6,7 @@ import { QRCodeCanvas } from "qrcode.react"
 import { useParams, useRouter } from "next/navigation"
 import AttachmentsPanel from "@/components/AttachmentsPanel"
 import RelationLinker from "@/components/RelationLinker"
+import NewCredentialForm from "@/components/NewCredentialForm"
 import { statusColor } from "@/lib/asset-status"
 
 type Credential = {
@@ -999,12 +1000,14 @@ export default function AssetDetailPage() {
                 id: c.id,
                 label: c.label,
                 sublabel: c.username || undefined,
-                href: `/credentials?focus=${c.id}`,
+                href: `/clients/${asset.location.client.id}?tab=Credentials&cred=${c.id}`,
               }))}
               searchEndpoint={`/api/clients/${asset.location.client.id}/credentials?excludeAssetId=${id}`}
               clientScope={asset.location.client.id}
               confirmUnlink
-              createHref={`/credentials/new?clientId=${asset.location.client.id}&assetId=${id}`}
+              renderCreate={({ onCreated, onCancel }) => (
+                <NewCredentialForm clientId={asset.location.client.id} onCreated={onCreated} onCancel={onCancel} />
+              )}
               onLink={async (childIds) => {
                 const res = await fetch(`/api/assets/${id}/credentials`, {
                   method: "POST", headers: { "Content-Type": "application/json" },
