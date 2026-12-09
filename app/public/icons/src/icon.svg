@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#16A34A"/>
+      <stop offset="1" stop-color="#15803D"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <!-- page block peeking out on the right and bottom -->
+  <rect x="150" y="104" width="282" height="332" rx="20" fill="#DCFCE7"/>
+  <!-- front cover -->
+  <rect x="88" y="76" width="316" height="332" rx="22" fill="#FFFFFF"/>
+  <!-- spine with bands -->
+  <path d="M110 76 H156 V408 H110 a22 22 0 0 1 -22 -22 V98 a22 22 0 0 1 22 -22 Z" fill="#14532D"/>
+  <g fill="#BBF7D0">
+    <rect x="88" y="112" width="68" height="16" rx="4"/>
+    <rect x="88" y="356" width="68" height="16" rx="4"/>
+  </g>
+  <!-- title label on cover -->
+  <g fill="#16A34A">
+    <rect x="206" y="160" width="150" height="28" rx="14"/>
+    <rect x="226" y="210" width="110" height="18" rx="9" opacity="0.5"/>
+  </g>
+</svg>
