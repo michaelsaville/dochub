@@ -15,6 +15,12 @@ export async function proxy(req: NextRequest) {
 
   // ── Staff routes ─────────────────────────────────────────────────────────
 
+  // PWA/home-screen assets must load while signed out (iOS fetches the
+  // apple-touch-icon and manifest without the session cookie).
+  if (pathname === "/manifest.json" || pathname.startsWith("/icons/")) {
+    return NextResponse.next()
+  }
+
   // Always allow auth routes and login page
   if (pathname.startsWith("/api/auth") || pathname === "/login") {
     return NextResponse.next()
@@ -69,5 +75,5 @@ export async function proxy(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|icons/|manifest.json).*)"],
+  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
 }

@@ -25,7 +25,7 @@ export const metadata: Metadata = {
     title: "DocHub",
   },
   icons: {
-    apple: "/icons/apple-touch-icon-180.png",
+    apple: "/icons/apple-touch-icon-180.png?v=20261209",
   },
 }
 
