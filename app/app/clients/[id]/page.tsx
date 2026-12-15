@@ -140,6 +140,7 @@ type Asset = {
   cpu: string | null
   storageCapacity: string | null
   customFields: Record<string, string> | null
+  interfaces?: { id: string; name: string; macAddress: string | null; ipAddress: string | null }[]
 }
 
 type AssetTypeTemplate = {
@@ -290,6 +291,60 @@ function vendorSupportChip(vendor?: { supportPhone?: string | null; supportEmail
   )
 }
 
+// ── Asset list: IP helpers ─────────────────────────────────────────────
+// Primary IP first (asset.ipAddress, else the primary interface), then the
+// rest of the interface IPs, de-duplicated. URLs are never IPs (the ITFlow
+// import once put asset_uri in ipAddress) so they are filtered out.
+function assetIps(a: Asset): string[] {
+  const looksLikeUrl = (v: string) => /^[a-z]+:\/\//i.test(v)
+  const out: string[] = []
+  const push = (v: string | null | undefined) => {
+    const t = (v ?? "").trim()
+    if (t && !looksLikeUrl(t) && !out.includes(t)) out.push(t)
+  }
+  push(a.ipAddress)
+  for (const i of a.interfaces ?? []) push(i.ipAddress)
+  return out
+}
+
+// Numeric sort key: IPv4 → zero-padded octets so 10.0.0.9 < 10.0.0.10;
+// IPv6/other sort after IPv4; empty sorts last.
+function ipSortKey(ip: string | undefined): string {
+  if (!ip) return "~"
+  const m = ip.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/)
+  if (m) return "0" + m.slice(1).map(o => o.padStart(3, "0")).join(".")
+  return "1" + ip.toLowerCase()
+}
+
+function IpCell({ ips }: { ips: string[] }) {
+  const [copied, setCopied] = useState(false)
+  if (ips.length === 0) return <div style={{ fontSize: "13px", color: "var(--color-text-secondary)" }}>—</div>
+  const [primary, ...rest] = ips
+  const copy = async (e: React.MouseEvent) => {
+    e.stopPropagation()
+    try { await navigator.clipboard.writeText(primary); setCopied(true); setTimeout(() => setCopied(false), 1200) } catch {}
+  }
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: "4px", minWidth: 0 }}>
+      <span style={{ fontSize: "13px", fontFamily: "monospace", fontVariantNumeric: "tabular-nums", color: "var(--color-text-primary)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }} title={ips.join("\n")}>
+        {primary}
+      </span>
+      {rest.length > 0 && (
+        <span title={rest.join("\n")} style={{ fontSize: "11px", color: "var(--color-text-muted)", whiteSpace: "nowrap" }}>+{rest.length}</span>
+      )}
+      <button
+        type="button"
+        onClick={copy}
+        title={copied ? "Copied" : `Copy ${primary}`}
+        aria-label={`Copy IP ${primary}`}
+        style={{ fontSize: "11px", lineHeight: 1, padding: "2px 4px", border: "none", background: "none", cursor: "pointer", color: copied ? "var(--ok, #16a34a)" : "var(--color-text-muted)" }}
+      >{copied ? "✓" : "⧉"}</button>
+    </div>
+  )
+}
+
+type AssetSortKey = "name" | "ip" | "makeModel" | "serial" | "user" | "status"
+
 export default function ClientDetailPage() {
   const { id } = useParams()
   const router = useRouter()
@@ -388,6 +443,7 @@ export default function ClientDetailPage() {
   const [personForm, setPersonForm] = useState({ name: "", email: "", phone: "", mobile: "", jobTitle: "", m365Upn: "", role: "", notes: "", isPrimary: false, isBilling: false, isEscalation: false })
   const [assetTypes, setAssetTypes] = useState<AssetType[]>([])
   const [assetSearch, setAssetSearch] = useState("")
+  const [assetSort, setAssetSort] = useState<{ key: AssetSortKey; dir: 1 | -1 }>({ key: "name", dir: 1 })
   const [assetStatusFilter, setAssetStatusFilter] = useState("ALL")
   const [assetSourceFilter, setAssetSourceFilter] = useState("ALL")
   const [assetTypeFilter, setAssetTypeFilter] = useState("ALL")
@@ -1552,7 +1608,13 @@ export default function ClientDetailPage() {
 
   const filteredAssets = assets.filter(asset => {
     const q = assetSearch.toLowerCase()
-    if (q && !`${asset.name} ${asset.friendlyName ?? ""} ${asset.serial ?? ""}`.toLowerCase().includes(q)) return false
+    if (q) {
+      const ifaceText = (asset.interfaces ?? []).map(i => `${i.ipAddress ?? ""} ${i.macAddress ?? ""}`).join(" ")
+      const hay = `${asset.name} ${asset.friendlyName ?? ""} ${asset.serial ?? ""} ${asset.ipAddress ?? ""} ${asset.macAddress ?? ""} ${ifaceText} ${asset.make ?? ""} ${asset.model ?? ""} ${asset.person?.name ?? ""}`.toLowerCase()
+      // MACs are typed with ":" "-" or nothing — match ignoring separators too
+      const strip = (v: string) => v.replace(/[:\-.]/g, "")
+      if (!hay.includes(q) && !(q.length >= 4 && strip(hay).includes(strip(q)))) return false
+    }
     if (assetStatusFilter !== "ALL" && asset.status !== assetStatusFilter) return false
     if (assetTypeFilter !== "ALL" && getTypeKey(asset) !== assetTypeFilter) return false
     if (assetSourceFilter !== "ALL" && (asset.dataSource ?? "MANUAL") !== assetSourceFilter) return false
@@ -1596,6 +1658,29 @@ export default function ClientDetailPage() {
     acc[key].push(asset)
     return acc
   }, {} as Record<string, Asset[]>)
+
+  const assetSortValue = (a: Asset): string => {
+    switch (assetSort.key) {
+      case "ip": return ipSortKey(assetIps(a)[0])
+      case "makeModel": return [a.make, a.model].filter(Boolean).join(" ").toLowerCase() || "~"
+      case "serial": return (a.serial ?? "").toLowerCase() || "~"
+      case "user": return (a.person?.name ?? "").toLowerCase() || "~"
+      case "status": return a.status
+      default: return (a.friendlyName || a.name).toLowerCase()
+    }
+  }
+  for (const key of Object.keys(assetsByType)) {
+    assetsByType[key].sort((x, y) => {
+      const vx = assetSortValue(x), vy = assetSortValue(y)
+      // blanks ("~") stay at the bottom regardless of direction
+      if (vx === "~" && vy !== "~") return 1
+      if (vy === "~" && vx !== "~") return -1
+      return (vx < vy ? -1 : vx > vy ? 1 : 0) * assetSort.dir
+        || (x.friendlyName || x.name).localeCompare(y.friendlyName || y.name)
+    })
+  }
+  const toggleAssetSort = (key: AssetSortKey) =>
+    setAssetSort(s => s.key === key ? { key, dir: (s.dir === 1 ? -1 : 1) } : { key, dir: 1 })
 
   const typeKeys = Object.keys(assetsByType).sort((a, b) => {
     const labelA = assetsByType[a][0] ? getTypeLabel(assetsByType[a][0]) : a
@@ -2421,12 +2506,18 @@ export default function ClientDetailPage() {
                   </div>
                   <div style={{ border: "0.5px solid var(--color-border-tertiary)", borderRadius: "10px", overflow: "hidden" }}>
                     <div style={{
-                      display: "grid", gridTemplateColumns: "1fr 160px 100px 120px 80px 1fr",
+                      display: "grid", gridTemplateColumns: "minmax(180px, 1fr) 150px 160px 110px 120px 90px 1fr",
                       padding: "8px 16px", background: "var(--color-background-secondary)",
                       borderBottom: "0.5px solid var(--color-border-tertiary)",
                     }}>
-                      {["Name", "Make / Model", "Serial", "User", "Status", ""].map(h => (
-                        <div key={h} style={{ fontSize: "12px", fontWeight: 500, color: "var(--color-text-secondary)" }}>{h}</div>
+                      {([["name", "Name"], ["ip", "IP Address"], ["makeModel", "Make / Model"], ["serial", "Serial"], ["user", "User"], ["status", "Status"], [null, ""]] as [AssetSortKey | null, string][]).map(([k, h]) => (
+                        k ? (
+                          <button key={h} type="button" onClick={() => toggleAssetSort(k)}
+                            aria-sort={assetSort.key === k ? (assetSort.dir === 1 ? "ascending" : "descending") : "none"}
+                            style={{ fontSize: "12px", fontWeight: assetSort.key === k ? 600 : 500, color: assetSort.key === k ? "var(--color-text-primary)" : "var(--color-text-secondary)", background: "none", border: "none", padding: 0, cursor: "pointer", textAlign: "left" }}>
+                            {h}{assetSort.key === k ? (assetSort.dir === 1 ? " ▲" : " ▼") : ""}
+                          </button>
+                        ) : <div key="actions" />
                       ))}
                     </div>
                     {assetsByType[key].map((asset, i) => editingAsset === asset.id ? (
@@ -2532,7 +2623,7 @@ export default function ClientDetailPage() {
                       <div
                         onClick={() => router.push(`/assets/${asset.id}`)}
                         style={{
-                        display: "grid", gridTemplateColumns: "1fr 160px 100px 120px 80px 1fr",
+                        display: "grid", gridTemplateColumns: "minmax(180px, 1fr) 150px 160px 110px 120px 90px 1fr",
                         padding: "10px 16px", background: "var(--color-background-primary)",
                         borderBottom: expandedAssetHistory[asset.id] !== undefined ? "none" : (i < assetsByType[key].length - 1 ? "0.5px solid var(--color-border-tertiary)" : "none"),
                         alignItems: "center",
@@ -2542,7 +2633,7 @@ export default function ClientDetailPage() {
                         onMouseEnter={e => (e.currentTarget.style.background = "var(--color-background-secondary)")}
                         onMouseLeave={e => (e.currentTarget.style.background = "var(--color-background-primary)")}
                       >
-                        <div>
+                        <div style={{ minWidth: 0 }}>
                           <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
                             <span style={{ fontSize: "14px", fontWeight: 500 }}>
                               {asset.friendlyName || asset.name}
@@ -2553,8 +2644,9 @@ export default function ClientDetailPage() {
                           {asset.friendlyName && asset.friendlyName !== asset.name && (
                             <div style={{ fontSize: "11px", color: "var(--color-text-muted)", fontFamily: "monospace" }}>{asset.name}</div>
                           )}
-                          {asset.notes && <div style={{ fontSize: "12px", color: "var(--color-text-secondary)", marginTop: "2px" }}>{asset.notes}</div>}
+                          {asset.notes && <div title={asset.notes} style={{ fontSize: "12px", color: "var(--color-text-secondary)", marginTop: "2px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{asset.notes.split("\n")[0]}</div>}
                         </div>
+                        <IpCell ips={assetIps(asset)} />
                         <div style={{ fontSize: "13px", color: "var(--color-text-secondary)" }}>
                           {[asset.make, asset.model].filter(Boolean).join(" ") || "—"}
                         </div>
