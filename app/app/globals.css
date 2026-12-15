@@ -619,15 +619,15 @@ h3 { font-size: var(--text-lg); font-weight: 600; line-height: 1.35; }
 .dh-asset-head-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
 .dh-facts {
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 1px;
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 1px;
   background: var(--color-border-tertiary); border: 0.5px solid var(--color-border-tertiary); border-radius: 10px; overflow: hidden; margin-bottom: 12px;
 }
 .dh-fact { background: var(--color-background-secondary); padding: 9px 12px; min-width: 0; }
 .dh-fact-label { font-size: 11px; color: var(--color-text-muted); margin-bottom: 3px; }
-.dh-fact-value-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.dh-fact-value-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; min-width: 0; }
 .dh-fact-value { font-size: 14px; color: var(--text); overflow-wrap: anywhere; min-width: 0; text-decoration: none; }
 a.dh-fact-value:hover { text-decoration: underline; }
-.dh-fact-value.mono { font-family: var(--mono); font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.dh-fact-value.mono { font-family: var(--mono); font-size: 13.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .dh-fact-value.warn { color: var(--color-text-danger, var(--danger)); }
 
 .dh-asset-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
@@ -644,7 +644,7 @@ a.dh-fact-value:hover { text-decoration: underline; }
 
 .dh-asset-grid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
 .dh-asset-main, .dh-asset-rail { min-width: 0; display: flex; flex-direction: column; gap: 12px; }
-@media (max-width: 1023px) { .dh-asset-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 1279px) { .dh-asset-grid { grid-template-columns: minmax(0, 1fr); } }
 
 .dh-asset-notes { font-size: 14px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 .dh-asset-notes a { color: var(--accent); }
@@ -698,6 +698,7 @@ a.dh-fact-value:hover { text-decoration: underline; }
 @media (max-width: 767px) {
   .dh-asset-title { font-size: 19px; }
   .dh-facts { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .dh-fact-value.mono { font-size: 13px; }
   .dh-action-btn { min-height: 44px; }
   .dh-acred-grid { grid-template-columns: 64px minmax(0, 1fr); }
   .dh-acred-act { grid-column: 1 / -1; justify-content: flex-start; padding-bottom: 4px; }
