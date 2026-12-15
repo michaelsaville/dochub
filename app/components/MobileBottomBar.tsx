@@ -1,6 +1,7 @@
 "use client"
 
 import { useRouter, usePathname } from "next/navigation"
+import { useContextClient } from "@/lib/context-client"
 
 interface Props {
   onOpenSearch?: () => void
@@ -18,7 +19,8 @@ export default function MobileBottomBar({ onOpenSearch, onOpenNav }: Props) {
 
   // Inside a client, the menu button opens THAT client's sections (the sheet
   // renders the context sidebar), so it's labelled accordingly.
-  const inClient = /^\/clients\/(?!merge|new|import)[^/]+/.test(pathname)
+  const ctxClient = useContextClient()
+  const inClient = /^\/clients\/(?!merge|new|import)[^/]+/.test(pathname) || (pathname.startsWith("/assets/") && !!ctxClient)
   const items: { label: string; icon: string; onClick: () => void; match: string }[] = [
     { label: "Home",    icon: "🏠", onClick: () => router.push("/dashboard"), match: "/dashboard" },
     { label: "Clients", icon: "🏢", onClick: () => router.push("/clients"),   match: "/clients" },

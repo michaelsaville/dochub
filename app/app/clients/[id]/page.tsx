@@ -39,6 +39,8 @@ import { pushRecent } from "@/lib/recents"
 import { NETWORK_SUBS } from "@/components/Sidebar"
 import { ipInCidr } from "@/lib/cidr"
 import { statusColor } from "@/lib/asset-status"
+import Link from "next/link"
+import { ASSET_NAV_KEY } from "@/components/asset/AssetBits"
 import LicenseSeats from "@/components/LicenseSeats"
 import AppSeats from "@/components/AppSeats"
 import CredentialPicker from "@/components/CredentialPicker"
@@ -1688,6 +1690,16 @@ export default function ClientDetailPage() {
     return labelA.localeCompare(labelB)
   })
 
+  // Hand the asset page the list as currently filtered/sorted, for its Prev / Next.
+  function rememberAssetNav() {
+    try {
+      const list = typeKeys.flatMap(t => assetsByType[t])
+      sessionStorage.setItem(ASSET_NAV_KEY(String(id)), JSON.stringify({
+        ids: list.map(a => a.id), names: list.map(a => a.friendlyName || a.name), savedAt: Date.now(),
+      }))
+    } catch { /* storage full / disabled — prev/next just won't show */ }
+  }
+
   if (loadingClient) return (
     <AppShell>
       <div style={{ padding: "32px", color: "var(--color-text-secondary)", fontSize: "14px" }}>Loading...</div>
@@ -2513,7 +2525,7 @@ export default function ClientDetailPage() {
                       {([["name", "Name"], ["ip", "IP Address"], ["makeModel", "Make / Model"], ["serial", "Serial"], ["user", "User"], ["status", "Status"], [null, ""]] as [AssetSortKey | null, string][]).map(([k, h]) => (
                         k ? (
                           <button key={h} type="button" onClick={() => toggleAssetSort(k)}
-                            aria-sort={assetSort.key === k ? (assetSort.dir === 1 ? "ascending" : "descending") : "none"}
+                            aria-label={`Sort by ${h}${assetSort.key === k ? (assetSort.dir === 1 ? ", sorted ascending" : ", sorted descending") : ""}`}
                             style={{ fontSize: "12px", fontWeight: assetSort.key === k ? 600 : 500, color: assetSort.key === k ? "var(--color-text-primary)" : "var(--color-text-secondary)", background: "none", border: "none", padding: 0, cursor: "pointer", textAlign: "left" }}>
                             {h}{assetSort.key === k ? (assetSort.dir === 1 ? " ▲" : " ▼") : ""}
                           </button>
@@ -2621,7 +2633,12 @@ export default function ClientDetailPage() {
                     ) : (
                       <div key={asset.id}>
                       <div
-                        onClick={() => router.push(`/assets/${asset.id}`)}
+                        onClick={e => {
+                          // Buttons/links inside the row (★, History, Edit, Ports, user, remote) do their own thing.
+                          if ((e.target as HTMLElement).closest("a,button,input,select,label")) return
+                          rememberAssetNav()
+                          router.push(`/assets/${asset.id}`)
+                        }}
                         style={{
                         display: "grid", gridTemplateColumns: "minmax(150px, 2fr) 150px minmax(110px, 1.2fr) minmax(90px, 0.9fr) minmax(80px, 0.8fr) 80px minmax(150px, 2fr)",
                         padding: "10px 16px", background: "var(--color-background-primary)",
@@ -2635,9 +2652,10 @@ export default function ClientDetailPage() {
                       >
                         <div style={{ minWidth: 0 }}>
                           <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                            <span style={{ fontSize: "14px", fontWeight: 500 }}>
+                            <Link href={`/assets/${asset.id}`} onClick={rememberAssetNav}
+                              style={{ fontSize: "14px", fontWeight: 500, color: "var(--color-text-primary)", textDecoration: "none" }}>
                               {asset.friendlyName || asset.name}
-                            </span>
+                            </Link>
                             {boundSourceTag(asset.dataSource, asset.syncroAssetId)}
                             <CastButton url={`/assets/${asset.id}`} label={asset.friendlyName || asset.name} clientId={String(id)} size={20} />
                           </div>
@@ -2655,12 +2673,12 @@ export default function ClientDetailPage() {
                         </div>
                         <div>
                           {asset.person ? (
-                            <span
+                            <button type="button"
                               onClick={() => { setActiveTab("People"); selectPerson(asset.person!.id) }}
-                              style={{ fontSize: "12px", color: "var(--color-text-secondary)", background: "var(--color-background-secondary)", border: "0.5px solid var(--color-border-secondary)", borderRadius: "5px", padding: "2px 7px", cursor: "pointer", display: "inline-block" }}
+                              style={{ fontSize: "12px", color: "var(--color-text-secondary)", background: "var(--color-background-secondary)", border: "0.5px solid var(--color-border-secondary)", borderRadius: "5px", padding: "2px 7px", cursor: "pointer", fontFamily: "inherit", display: "inline-block" }}
                             >
                               {asset.person.name}
-                            </span>
+                            </button>
                           ) : <span style={{ fontSize: "13px", color: "var(--color-text-secondary)" }}>—</span>}
                         </div>
                         <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>

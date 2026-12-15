@@ -24,7 +24,7 @@ export async function GET(
         person: { select: { id: true, name: true, email: true, jobTitle: true, phone: true, m365Upn: true } },
         credentials: {
           where: { isRetired: false },
-          select: { id: true, label: true, username: true, url: true, encryptedPassword: true },
+          select: { id: true, label: true, username: true, url: true, encryptedPassword: true, encryptedTotp: true },
           orderBy: { label: "asc" },
         },
       },
@@ -82,6 +82,7 @@ export async function GET(
       credentials: credentials.map(c => ({
         id: c.id, label: c.label, username: c.username, url: c.url,
         hasPassword: !!c.encryptedPassword,
+        hasTotp: !!c.encryptedTotp,
       })),
       linkedPhoneSystems,
       linkedCameraSystems,

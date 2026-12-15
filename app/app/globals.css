@@ -607,3 +607,99 @@ h3 { font-size: var(--text-lg); font-weight: 600; line-height: 1.35; }
   .dh-clients-grid > :nth-child(6), .dh-clients-grid > :nth-child(7), .dh-clients-grid > :nth-child(9) { display: none; }
 }
 .dh-nav-badge.info { background: rgba(61,111,255,0.18); color: var(--accent); }
+
+/* ── Asset detail page (2026-12-15 rebuild) ──────────────────────────────
+   Ordered around the field lookups: facts (IP/MAC/serial…) → quick actions
+   (management, driver, remote) → credentials → notes → network → details.
+   One column below 1024px; the side rail drops under the main column. */
+.dh-asset-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 14px; flex-wrap: wrap; }
+.dh-asset-title { font-size: 22px; font-weight: 500; margin: 0; line-height: 1.25; overflow-wrap: anywhere; }
+.dh-asset-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 4px; font-size: 13px; color: var(--color-text-secondary); }
+.dh-asset-sub .mono { font-family: var(--mono); font-size: 12px; color: var(--color-text-muted); }
+.dh-asset-head-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+.dh-facts {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 1px;
+  background: var(--color-border-tertiary); border: 0.5px solid var(--color-border-tertiary); border-radius: 10px; overflow: hidden; margin-bottom: 12px;
+}
+.dh-fact { background: var(--color-background-secondary); padding: 9px 12px; min-width: 0; }
+.dh-fact-label { font-size: 11px; color: var(--color-text-muted); margin-bottom: 3px; }
+.dh-fact-value-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.dh-fact-value { font-size: 14px; color: var(--text); overflow-wrap: anywhere; min-width: 0; text-decoration: none; }
+a.dh-fact-value:hover { text-decoration: underline; }
+.dh-fact-value.mono { font-family: var(--mono); font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.dh-fact-value.warn { color: var(--color-text-danger, var(--danger)); }
+
+.dh-asset-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+.dh-action-btn {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 6px 12px; border-radius: 7px;
+  font-size: 13px; font-weight: 500; text-decoration: none; white-space: nowrap; cursor: pointer; font-family: var(--sans);
+  background: var(--color-background-primary); color: var(--color-text-secondary); border: 0.5px solid var(--color-border-secondary);
+}
+.dh-action-btn:hover { color: var(--text); border-color: var(--accent); }
+.dh-action-btn.primary { background: var(--color-text-primary); color: var(--color-background-primary); border-color: transparent; }
+.dh-action-btn .k { font-size: 11px; color: var(--color-text-muted); font-weight: 400; }
+.dh-action-btn.primary .k { color: inherit; opacity: .7; }
+.dh-online-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+
+.dh-asset-grid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
+.dh-asset-main, .dh-asset-rail { min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+@media (max-width: 1023px) { .dh-asset-grid { grid-template-columns: minmax(0, 1fr); } }
+
+.dh-asset-notes { font-size: 14px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.dh-asset-notes a { color: var(--accent); }
+
+.dh-kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0 16px; }
+.dh-kv > * { padding: 6px 0; border-bottom: 0.5px solid var(--color-border-tertiary); }
+.dh-kv > :nth-last-child(-n+2) { border-bottom: none; }
+.dh-kv-k { font-size: 12px; color: var(--color-text-muted); }
+.dh-kv-v { font-size: 13px; color: var(--text); overflow-wrap: anywhere; }
+.dh-kv-v.mono { font-family: var(--mono); font-size: 12.5px; }
+
+.dh-acred { padding: 10px 0; border-bottom: 0.5px solid var(--color-border-tertiary); }
+.dh-acred:first-child { padding-top: 0; }
+.dh-acred:last-child { border-bottom: none; padding-bottom: 0; }
+.dh-acred-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.dh-acred-label { font-size: 14px; font-weight: 500; overflow-wrap: anywhere; }
+.dh-acred-more { font-size: 12px; color: var(--accent); text-decoration: none; white-space: nowrap; }
+.dh-acred-grid { display: grid; grid-template-columns: 74px minmax(0, 1fr) auto; align-items: center; gap: 4px 10px; }
+.dh-acred-k { font-size: 12px; color: var(--color-text-muted); }
+.dh-acred-v { font-size: 13px; min-width: 0; overflow-wrap: anywhere; }
+.dh-acred-v.mono { font-family: var(--mono); font-size: 12.5px; }
+.dh-acred-act { display: flex; gap: 4px; justify-content: flex-end; }
+.dh-acred-act a.dh-copy-btn { display: inline-flex; align-items: center; text-decoration: none; }
+.dh-acred-err { margin-top: 6px; font-size: 12px; color: var(--color-text-danger, var(--danger)); }
+.dh-ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dh-muted { color: var(--color-text-muted); font-style: normal; }
+
+.dh-iface { padding: 8px 0; border-bottom: 0.5px solid var(--color-border-tertiary); }
+.dh-iface:last-child { border-bottom: none; }
+.dh-iface-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.dh-iface-addr { font-family: var(--mono); font-size: 13px; font-variant-numeric: tabular-nums; }
+.dh-iface-meta { font-size: 12px; color: var(--color-text-muted); margin-top: 2px; }
+
+.dh-related-more { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12px; color: var(--color-text-muted); }
+.dh-chip-btn {
+  min-height: 28px; padding: 3px 10px; border-radius: 14px; cursor: pointer; font-size: 12px; font-family: var(--sans);
+  background: transparent; border: 0.5px dashed var(--color-border-secondary); color: var(--color-text-secondary);
+}
+.dh-chip-btn:hover { border-style: solid; border-color: var(--accent); color: var(--text); }
+
+.dh-prevnext { display: inline-flex; align-items: center; gap: 6px; }
+.dh-prevnext-btn { font-size: 12px; padding: 5px 10px; border-radius: 6px; border: 0.5px solid var(--color-border-secondary); color: var(--color-text-secondary); text-decoration: none; min-height: 30px; display: inline-flex; align-items: center; }
+.dh-prevnext-btn:hover { color: var(--text); border-color: var(--accent); }
+.dh-prevnext-btn.disabled { opacity: .35; pointer-events: none; }
+.dh-prevnext-pos { font-size: 12px; color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
+
+.dh-breadcrumb { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; font-size: 13px; color: var(--color-text-muted); }
+.dh-breadcrumb a { color: var(--color-text-muted); text-decoration: none; }
+.dh-breadcrumb a:hover { color: var(--text); text-decoration: underline; }
+
+@media (max-width: 767px) {
+  .dh-asset-title { font-size: 19px; }
+  .dh-facts { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .dh-action-btn { min-height: 44px; }
+  .dh-acred-grid { grid-template-columns: 64px minmax(0, 1fr); }
+  .dh-acred-act { grid-column: 1 / -1; justify-content: flex-start; padding-bottom: 4px; }
+  .dh-prevnext-btn, .dh-chip-btn { min-height: 40px; }
+}

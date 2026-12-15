@@ -18,6 +18,7 @@
  */
 
 import { useSession, signOut } from "next-auth/react"
+import { useContextClient } from "@/lib/context-client"
 import { usePathname, useSearchParams } from "next/navigation"
 import Link from "next/link"
 import { useState, useEffect, useRef, useCallback } from "react"
@@ -172,8 +173,12 @@ export default function Sidebar({
   const isAdmin = (session?.user as { role?: string } | undefined)?.role === "ADMIN"
   const [logoExists, setLogoExists] = useState(false)
 
-  const clientId = clientIdFromPath(pathname)
-  const activeTab = searchParams?.get("tab") || "Dashboard"
+  // /assets/<id> belongs to a client too — the asset page announces it via
+  // setContextClient so the client menu stays put instead of going global.
+  const ctxClient = useContextClient()
+  const onAssetPage = pathname.startsWith("/assets/")
+  const clientId = clientIdFromPath(pathname) ?? (onAssetPage ? ctxClient : null)
+  const activeTab = searchParams?.get("tab") || (onAssetPage ? "Assets" : "Dashboard")
   const activeSub = searchParams?.get("sub") || "ipam"
 
   const [clientNav, setClientNav] = useState<ClientNav | null>(null)

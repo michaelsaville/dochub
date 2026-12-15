@@ -8,6 +8,11 @@ import AttachmentsPanel from "@/components/AttachmentsPanel"
 import RelationLinker from "@/components/RelationLinker"
 import NewCredentialForm from "@/components/NewCredentialForm"
 import { statusColor } from "@/lib/asset-status"
+import Link from "next/link"
+import { setContextClient } from "@/lib/context-client"
+import { CopyValue, CredentialRow, Fact, LinkifiedText, AssetPrevNext, hostLabel } from "@/components/asset/AssetBits"
+
+const LINKER_KEYS = { Documents: "Document", Licenses: "License", Applications: "Application", Runbooks: "Runbook", Websites: "Website" } as const
 
 type Credential = {
   id: string
@@ -15,6 +20,7 @@ type Credential = {
   username: string | null
   url: string | null
   hasPassword: boolean
+  hasTotp?: boolean
 }
 
 type AssetInterface = {
@@ -73,6 +79,11 @@ type Asset = {
   warrantyExpiry: string | null
   purchaseDate: string | null
   notes: string | null
+  os: string | null
+  cpu: string | null
+  ram: string | null
+  storageCapacity: string | null
+  firmwareVersion: string | null
   syncroAssetId: string | null
   dataSource: string
   assetType: { id: string; name: string } | null
@@ -129,7 +140,7 @@ const card: React.CSSProperties = {
   border: "0.5px solid var(--color-border-tertiary)",
   borderRadius: "10px",
   padding: "16px",
-  marginBottom: "12px",
+  marginBottom: 0,
 }
 
 const cardTitle: React.CSSProperties = {
@@ -233,6 +244,15 @@ export default function AssetDetailPage() {
   const [driverEditUrl, setDriverEditUrl] = useState("")
   const [driverEditing, setDriverEditing] = useState(false)
   const [showQR, setShowQR] = useState(false)
+  const [manageCreds, setManageCreds] = useState(false)
+  const [openLinkers, setOpenLinkers] = useState<string[]>([])
+
+  // Keep the client's context menu in the sidebar while on its asset.
+  const ctxClientId = asset?.location?.client?.id ?? null
+  useEffect(() => {
+    setContextClient(ctxClientId)
+    return () => setContextClient(null)
+  }, [ctxClientId])
   const qrRef = useRef<HTMLDivElement>(null)
 
   function printLabel() {
@@ -576,49 +596,73 @@ export default function AssetDetailPage() {
     )
   }
 
+  const clientId = asset.location.client.id
+  const primaryIface = interfaces.find(i => i.isPrimary) ?? interfaces[0]
+  const ip = asset.ipAddress || primaryIface?.ipAddress || null
+  const mac = asset.macAddress || primaryIface?.macAddress || null
+  const isIpv4 = !!ip && /^\d{1,3}(\.\d{1,3}){3}$/.test(ip)
+  // Devices whose IP usually *is* the admin page (printers, switches, NAS…)
+  const webUiByIp = !asset.managementUrl && isIpv4 && !["COMPUTER", "LAPTOP", "TABLET", "SERVER"].includes(asset.category)
+  const subline = [asset.make || asset.model ? [asset.make, asset.model].filter(Boolean).join(" ") : null, asset.os].filter(Boolean) as string[]
+  const emptyLinkers = (Object.keys(LINKER_KEYS) as (keyof typeof LINKER_KEYS)[]).filter(k => {
+    const len = { Documents: linkedDocuments, Licenses: linkedLicenses, Applications: linkedApplications, Runbooks: linkedRunbooks, Websites: linkedWebsites }[k].length
+    return len === 0 && !openLinkers.includes(k)
+  })
+  const details: { label: string; value: string | null | undefined; mono?: boolean; warn?: boolean }[] = [
+    { label: "Make", value: asset.make },
+    { label: "Model", value: asset.model },
+    { label: "OS", value: asset.os },
+    { label: "CPU", value: asset.cpu },
+    { label: "RAM", value: asset.ram },
+    { label: "Storage", value: asset.storageCapacity },
+    { label: "Firmware", value: asset.firmwareVersion, mono: true },
+    { label: "Asset tag", value: asset.assetTag },
+    { label: "VLAN", value: asset.vlan },
+    { label: "Switch port", value: asset.switchPort, mono: true },
+    { label: "Purchased", value: asset.purchaseDate ? new Date(asset.purchaseDate).toLocaleDateString() : null },
+    { label: "Warranty", value: asset.warrantyExpiry ? new Date(asset.warrantyExpiry).toLocaleDateString() + (warrantyExpired ? " (expired)" : "") : null, warn: !!warrantyExpired },
+    { label: "Imported from", value: asset.dataSource && asset.dataSource !== "MANUAL" ? asset.dataSource.charAt(0) + asset.dataSource.slice(1).toLowerCase() + (asset.syncroAssetId ? ` · Syncro #${asset.syncroAssetId}` : "") : null },
+  ]
+
   return (
     <AppShell>
-      <div style={{ padding: "28px 32px" }}>
+      <div style={{ padding: "24px 28px" }} className="dh-asset-page">
 
-        {/* Breadcrumb */}
-        <div style={{ marginBottom: "16px", display: "flex", alignItems: "center", gap: "6px" }}>
-          <span onClick={() => router.push("/clients")} style={{ fontSize: "13px", color: "var(--color-text-muted)", cursor: "pointer" }}>Clients</span>
-          <span style={{ fontSize: "13px", color: "var(--color-text-muted)" }}>/</span>
-          <span onClick={() => router.push("/clients/" + asset.location.client.id + "?tab=Assets")} style={{ fontSize: "13px", color: "var(--color-text-muted)", cursor: "pointer" }}>{asset.location.client.name}</span>
-          <span style={{ fontSize: "13px", color: "var(--color-text-muted)" }}>/</span>
-          <span style={{ fontSize: "13px", color: "var(--color-text-primary)" }}>{displayName}</span>
+        {/* Breadcrumb + prev/next through the list the tech came from */}
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px", flexWrap: "wrap", marginBottom: "12px" }}>
+          <nav className="dh-breadcrumb" aria-label="Breadcrumb" style={{ marginBottom: 0 }}>
+            <Link href="/clients">Clients</Link>
+            <span aria-hidden>/</span>
+            <Link href={`/clients/${clientId}?tab=Assets`}>{asset.location.client.name}</Link>
+            <span aria-hidden>/</span>
+            <span style={{ color: "var(--color-text-primary)" }} aria-current="page">{displayName}</span>
+          </nav>
+          <AssetPrevNext assetId={asset.id} clientId={clientId} />
         </div>
 
         {/* Header */}
-        <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", marginBottom: "20px", gap: "16px" }}>
-          <div>
+        <div className="dh-asset-head">
+          <div style={{ minWidth: 0 }}>
             <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
-              <h1 style={{ fontSize: "22px", fontWeight: 500, margin: 0 }}>{displayName}</h1>
+              <h1 className="dh-asset-title">{displayName}</h1>
               <span style={{ display: "flex", alignItems: "center", gap: "5px", fontSize: "12px", color: statusColor[asset.status] ?? "var(--muted)" }}>
                 <span style={{ width: "7px", height: "7px", borderRadius: "50%", background: statusColor[asset.status] ?? "var(--muted)", display: "inline-block" }} />
-                {asset.status.charAt(0) + asset.status.slice(1).toLowerCase()}
+                {asset.status.charAt(0) + asset.status.slice(1).toLowerCase().replace(/_/g, " ")}
               </span>
               <span style={{ fontSize: "12px", padding: "2px 8px", borderRadius: "5px", background: "var(--color-background-secondary)", border: "0.5px solid var(--color-border-tertiary)", color: "var(--color-text-secondary)" }}>
                 {asset.assetType?.name ?? categoryLabel[asset.category] ?? asset.category}
               </span>
             </div>
-            {hostname && <div style={{ fontSize: "12px", color: "var(--color-text-muted)", fontFamily: "monospace", marginTop: "4px" }}>{hostname}</div>}
-            {(asset.make || asset.model) && <div style={{ fontSize: "13px", color: "var(--color-text-secondary)", marginTop: "2px" }}>{[asset.make, asset.model].filter(Boolean).join(" ")}</div>}
+            {(hostname || subline.length > 0) && (
+              <div className="dh-asset-sub">
+                {hostname && <span className="mono">{hostname}</span>}
+                {subline.map(s => <span key={s}>{s}</span>)}
+              </div>
+            )}
           </div>
-          <div style={{ display: "flex", gap: "8px", flexShrink: 0 }}>
-            <button
-              onClick={() => setShowQR(v => !v)}
-              title="QR code / print label"
-              style={{ fontSize: "13px", padding: "7px 14px", borderRadius: "7px", border: "0.5px solid var(--color-border-secondary)", background: showQR ? "var(--color-background-secondary)" : "var(--color-background-primary)", color: "var(--color-text-secondary)", cursor: "pointer" }}
-            >
-              QR
-            </button>
-            <button
-              onClick={() => router.push(`/clients/${asset.location.client.id}?tab=Assets&edit=${asset.id}`)}
-              className="btn btn-secondary"
-            >
-              Edit
-            </button>
+          <div className="dh-asset-head-actions">
+            <button onClick={() => setShowQR(v => !v)} title="QR code / print label" aria-pressed={showQR} className="dh-action-btn">QR label</button>
+            <Link href={`/clients/${clientId}?tab=Assets&edit=${asset.id}`} className="dh-action-btn primary">Edit</Link>
           </div>
         </div>
 
@@ -651,145 +695,109 @@ export default function AssetDetailPage() {
           </div>
         )}
 
-        {/* Quick-launch bar */}
-        {hasRemoteAccess && (
-          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginBottom: "20px", padding: "12px 16px", background: "var(--color-background-secondary)", borderRadius: "10px", border: "0.5px solid var(--color-border-tertiary)" }}>
-            <span style={{ fontSize: "12px", color: "var(--color-text-muted)", alignSelf: "center", marginRight: "4px" }}>Remote access</span>
-            {breeze?.linked && (
-              <span title={breeze.lastSeenAt ? `Last seen ${new Date(breeze.lastSeenAt).toLocaleString()}` : "Breeze agent"}
-                style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--color-text-secondary)", marginRight: 4 }}>
-                <span style={{ width: 8, height: 8, borderRadius: "50%", background: breeze.status === "online" ? "var(--accent2)" : breeze.status ? "var(--color-text-muted)" : "var(--warn)" }} />
-                {breeze.status ?? "status unknown"}
-              </span>
+        {/* Quick facts — the lookups a tech does most, each one tap to copy */}
+        <div className="dh-facts">
+          <Fact label="IP address" value={ip} mono copy />
+          <Fact label="MAC address" value={mac} mono copy />
+          <Fact label="Serial" value={asset.serial} mono copy />
+          <Fact label="Location" value={[asset.location.name, asset.room].filter(Boolean).join(" · ") || null} />
+          {asset.person && <Fact label="User" value={asset.person.name} href={`/clients/${clientId}?tab=People&person=${asset.person.id}`} />}
+          {asset.warrantyExpiry && <Fact label="Warranty" value={new Date(asset.warrantyExpiry).toLocaleDateString() + (warrantyExpired ? " · expired" : "")} warn={!!warrantyExpired} />}
+        </div>
+
+        {/* Quick actions — every way into the device, labelled by where it goes */}
+        {(hasRemoteAccess || asset.driverUrl || webUiByIp) && (
+          <div className="dh-asset-actions">
+            {breeze?.linked && breeze.deviceUrl && (
+              <a href={breeze.deviceUrl} target="_blank" rel="noopener noreferrer" className="dh-action-btn primary"
+                title={breeze.lastSeenAt ? `Last seen ${new Date(breeze.lastSeenAt).toLocaleString()}` : "Breeze agent"}>
+                <span className="dh-online-dot" style={{ background: breeze.status === "online" ? "var(--accent2)" : breeze.status ? "var(--color-text-muted)" : "var(--warn)" }} />
+                Breeze <span className="k">{breeze.status ?? "unknown"}</span> ↗
+              </a>
             )}
-            {breeze?.linked && breeze.deviceUrl && <ActionButton href={breeze.deviceUrl} label="Breeze ↗" variant="primary" />}
-            {breeze?.linked && breeze.terminalUrl && breeze.status === "online" && <ActionButton href={breeze.terminalUrl} label="Terminal ↗" />}
-            {asset.splashtopUrl && <ActionButton href={asset.splashtopUrl} label="Splashtop" variant={breeze?.linked ? undefined : "primary"} />}
-            {asset.rdpEnabled && <ActionButton href={`/api/assets/${asset.id}/rdp`} download label="RDP" />}
-            {asset.vncEnabled && asset.ipAddress && <ActionButton href={vncTarget} label="VNC" />}
-            {asset.managementUrl && asset.managementUrl !== breeze?.deviceUrl && <ActionButton href={asset.managementUrl} label="Management ↗" />}
+            {breeze?.linked && breeze.terminalUrl && breeze.status === "online" && <a href={breeze.terminalUrl} target="_blank" rel="noopener noreferrer" className="dh-action-btn">Terminal ↗</a>}
+            {asset.managementUrl && asset.managementUrl !== breeze?.deviceUrl && (
+              <a href={asset.managementUrl} target="_blank" rel="noopener noreferrer" className={`dh-action-btn${breeze?.linked ? "" : " primary"}`} title={asset.managementUrl}>
+                Manage <span className="k">{hostLabel(asset.managementUrl)}</span> ↗
+              </a>
+            )}
+            {webUiByIp && <a href={`http://${ip}`} target="_blank" rel="noopener noreferrer" className="dh-action-btn" title="Open the device's own web page">Web UI <span className="k">{ip}</span> ↗</a>}
+            {asset.driverUrl && (
+              <a href={asset.driverUrl} target="_blank" rel="noopener noreferrer" className="dh-action-btn" title={asset.driverUrl}>
+                Drivers <span className="k">{hostLabel(asset.driverUrl)}</span> ↗
+              </a>
+            )}
+            {asset.splashtopUrl && <a href={asset.splashtopUrl} className="dh-action-btn">Splashtop</a>}
+            {asset.rdpEnabled && <a href={`/api/assets/${asset.id}/rdp`} download className="dh-action-btn">RDP</a>}
+            {asset.vncEnabled && ip && <a href={vncTarget} className="dh-action-btn">VNC</a>}
           </div>
         )}
 
-        {/* Two-column layout */}
-        <div style={{ display: "flex", gap: "20px", alignItems: "flex-start" }}>
+        <div className="dh-asset-grid">
 
-          {/* ── Left: main details ── */}
-          <div style={{ flex: 1, minWidth: 0 }}>
+          {/* ── Main: credentials → notes → network → details ── */}
+          <div className="dh-asset-main">
 
-            {/* Technical details */}
-            <div style={card}>
-              <div style={cardTitle}>Hardware</div>
-              {[
-                { label: "IP address", value: asset.ipAddress, mono: true },
-                { label: "MAC address", value: asset.macAddress, mono: true },
-                { label: "Serial", value: asset.serial, mono: true },
-                { label: "Asset tag", value: asset.assetTag },
-                { label: "VLAN", value: asset.vlan },
-                { label: "Switch port", value: asset.switchPort, mono: true },
-                { label: "Room", value: asset.room },
-                { label: "Purchase date", value: asset.purchaseDate ? new Date(asset.purchaseDate).toLocaleDateString() : null },
-                { label: "Warranty expiry", value: asset.warrantyExpiry ? new Date(asset.warrantyExpiry).toLocaleDateString() : null, warn: !!warrantyExpired },
-                { label: "Data source", value: asset.dataSource },
-                { label: "Syncro ID", value: asset.syncroAssetId },
-              ].filter(f => f.value).map(({ label, value, mono, warn }) => (
-                <div key={label} style={{ ...fieldRow }}>
-                  <span style={fieldLabel}>{label}</span>
-                  <span style={{ ...fieldValue, fontFamily: mono ? "monospace" : "inherit", color: warn ? "var(--color-text-danger)" : "var(--color-text-primary)" }}>
-                    {value}
-                  </span>
-                </div>
-              ))}
-            </div>
-
-            {/* Drivers & Support */}
-            {(asset.make || asset.driverUrl) && (
-              <div style={card}>
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "12px" }}>
-                  <div style={cardTitle}>Drivers & Support</div>
-                  {!driverEditing && (
-                    <div style={{ display: "flex", gap: "8px" }}>
-                      {!asset.driverUrl && (
-                        <button onClick={findDrivers} disabled={driverLooking}
-                          style={{ fontSize: "12px", padding: "3px 10px", borderRadius: "6px", border: "0.5px solid var(--color-border-secondary)", background: "transparent", cursor: "pointer", color: "var(--color-text-secondary)" }}>
-                          {driverLooking ? "Looking up…" : "Auto-find"}
-                        </button>
-                      )}
-                      {asset.driverUrl && (
-                        <>
-                          <button onClick={() => { setDriverEditUrl(asset.driverUrl ?? ""); setDriverEditing(true) }}
-                            style={{ fontSize: "12px", padding: "3px 10px", borderRadius: "6px", border: "0.5px solid var(--color-border-secondary)", background: "transparent", cursor: "pointer", color: "var(--color-text-secondary)" }}>Edit</button>
-                          <button onClick={clearDriverUrl} disabled={driverSaving}
-                            style={{ fontSize: "12px", padding: "3px 10px", borderRadius: "6px", border: "none", background: "transparent", cursor: "pointer", color: "var(--color-text-danger)" }}>Clear</button>
-                        </>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                {asset.driverUrl && !driverEditing && (
-                  <a href={asset.driverUrl} target="_blank" rel="noopener noreferrer"
-                    style={{ fontSize: "13px", color: "var(--color-text-primary)", wordBreak: "break-all" }}>
-                    {asset.make ? `${asset.make} driver & support page` : "Driver & support page"} ↗
-                  </a>
-                )}
-
-                {driverEditing && (
-                  <div>
-                    <input value={driverEditUrl} onChange={e => setDriverEditUrl(e.target.value)} placeholder="https://…"
-                      style={{ width: "100%", padding: "7px 10px", fontSize: "13px", borderRadius: "7px", border: "0.5px solid var(--color-border-secondary)", background: "var(--color-background-primary)", color: "var(--color-text-primary)", boxSizing: "border-box", marginBottom: "8px" }} />
-                    <div style={{ display: "flex", gap: "8px" }}>
-                      <button onClick={() => saveDriverUrl(driverEditUrl)} disabled={driverSaving || !driverEditUrl.trim()}
-                        className="btn btn-primary">
-                        {driverSaving ? "Saving…" : "Save"}
-                      </button>
-                      <button onClick={() => setDriverEditing(false)}
-                        className="btn btn-ghost btn-sm">Cancel</button>
-                    </div>
-                  </div>
-                )}
-
-                {driverLookup && !driverEditing && (
-                  <div style={{ marginTop: asset.driverUrl ? "12px" : 0 }}>
-                    <div style={{ fontSize: "12px", color: "var(--color-text-muted)", marginBottom: "6px" }}>
-                      {driverLookup.source === "manufacturer" ? "Found manufacturer page:" : "No direct page — Google search:"}
-                    </div>
-                    <div style={{ fontSize: "12px", color: "var(--color-text-secondary)", wordBreak: "break-all", marginBottom: "10px", padding: "8px", background: "var(--color-background-primary)", borderRadius: "6px", border: "0.5px solid var(--color-border-tertiary)" }}>
-                      {driverLookup.url}
-                    </div>
-                    <div style={{ display: "flex", gap: "8px" }}>
-                      <button onClick={() => saveDriverUrl(driverLookup.url)} disabled={driverSaving}
-                        className="btn btn-primary">
-                        {driverSaving ? "Saving…" : "Save link"}
-                      </button>
-                      <a href={driverLookup.url} target="_blank" rel="noopener noreferrer"
-                        style={{ fontSize: "12px", padding: "5px 10px", borderRadius: "6px", border: "0.5px solid var(--color-border-secondary)", color: "var(--color-text-secondary)", textDecoration: "none" }}>
-                        Preview ↗
-                      </a>
-                      <button onClick={() => setDriverLookup(null)}
-                        style={{ fontSize: "12px", padding: "5px 10px", borderRadius: "6px", border: "none", background: "transparent", cursor: "pointer", color: "var(--color-text-muted)" }}>Dismiss</button>
-                    </div>
-                  </div>
-                )}
+            <section style={{ ...card, marginBottom: 0 }} aria-labelledby="asset-creds-h">
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "10px", gap: "8px" }}>
+                <h2 id="asset-creds-h" style={{ ...cardTitle, marginBottom: 0 }}>Credentials{asset.credentials.length ? ` (${asset.credentials.length})` : ""}</h2>
+                <button type="button" className="dh-copy-btn compact" onClick={() => setManageCreds(v => !v)} aria-expanded={manageCreds}>
+                  {manageCreds ? "Done" : asset.credentials.length ? "Link / unlink" : "+ Link credential"}
+                </button>
               </div>
-            )}
+              {asset.credentials.length === 0 && !manageCreds && (
+                <div style={{ fontSize: "13px", color: "var(--color-text-muted)" }}>
+                  None linked to this device.{" "}
+                  <Link href={`/clients/${clientId}?tab=Credentials`} style={{ color: "var(--accent)" }}>Search this client&apos;s credentials</Link>
+                </div>
+              )}
+              {asset.credentials.map(c => <CredentialRow key={c.id} cred={c} clientId={clientId} />)}
+              {manageCreds && (
+                <div style={{ marginTop: "12px" }}>
+            {/* Credentials linked to this asset — RelationLinker handles + Link / Unlink + click-through */}
+            <RelationLinker
+              title="Credentials"
+              itemNoun="credential"
+              currentLinks={asset.credentials.map(c => ({
+                id: c.id,
+                label: c.label,
+                sublabel: c.username || undefined,
+                href: `/clients/${asset.location.client.id}?tab=Credentials&cred=${c.id}`,
+              }))}
+              searchEndpoint={`/api/clients/${asset.location.client.id}/credentials?excludeAssetId=${id}`}
+              clientScope={asset.location.client.id}
+              confirmUnlink
+              renderCreate={({ onCreated, onCancel }) => (
+                <NewCredentialForm clientId={asset.location.client.id} onCreated={onCreated} onCancel={onCancel} />
+              )}
+              onLink={async (childIds) => {
+                const res = await fetch(`/api/assets/${id}/credentials`, {
+                  method: "POST", headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ childIds }),
+                })
+                if (res.ok) reloadAsset()
+              }}
+              onUnlink={async (childId) => {
+                const res = await fetch(`/api/assets/${id}/credentials?childId=${childId}`, { method: "DELETE" })
+                if (res.ok) reloadAsset()
+              }}
+            />
+                </div>
+              )}
+            </section>
 
-            {/* Notes */}
             {asset.notes && (
-              <div style={card}>
-                <div style={cardTitle}>Notes</div>
-                <div style={{ fontSize: "14px", lineHeight: "1.6", whiteSpace: "pre-wrap" }}>{asset.notes}</div>
-              </div>
+              <section style={{ ...card, marginBottom: 0 }} aria-labelledby="asset-notes-h">
+                <h2 id="asset-notes-h" style={cardTitle}>Notes</h2>
+                <LinkifiedText text={asset.notes} />
+              </section>
             )}
-          </div>
 
-          {/* ── Right: relations sidebar ── */}
-          <div style={{ width: "272px", flexShrink: 0 }}>
-
+            <div style={{ display: "contents" }}>
             {/* Network Interfaces */}
-            <div style={card}>
+            <div style={{ ...card, marginBottom: 0 }}>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "12px" }}>
-                <div style={cardTitle}>Network Interfaces</div>
+                <div style={cardTitle}>Network</div>
                 <button onClick={() => setShowAddIface(v => {
                   const opening = !v
                   // Pre-fill from the asset's own IP/MAC when it has no interface
@@ -871,7 +879,7 @@ export default function AssetDetailPage() {
               {loadingIfaces ? (
                 <div style={{ fontSize: "12px", color: "var(--color-text-muted)" }}>Loading...</div>
               ) : interfaces.length === 0 ? (
-                <div style={{ fontSize: "12px", color: "var(--color-text-muted)" }}>No interfaces recorded.</div>
+                <div style={{ fontSize: "12px", color: "var(--color-text-muted)" }}>{asset.ipAddress || asset.macAddress ? "Only the IP/MAC above — no interfaces recorded." : "No interfaces recorded."}</div>
               ) : (
                 interfaces.map((iface, i) => editingIface === iface.id ? (
                   <div key={iface.id} style={{ padding: "8px", background: "var(--color-background-primary)", borderRadius: "7px", border: "0.5px solid var(--color-border-secondary)", marginBottom: "8px" }}>
@@ -906,18 +914,18 @@ export default function AssetDetailPage() {
                       <div style={{ display: "flex", gap: "6px" }}>
                         <button onClick={() => { setEditingIface(iface.id); setIfaceEditForm({ name: iface.name, ipAddress: iface.ipAddress ?? "", macAddress: iface.macAddress ?? "", vlanId: iface.vlan?.id ?? "", notes: iface.notes ?? "", tailscaleIp: iface.tailscaleIp ?? "", tailscaleHostname: iface.tailscaleHostname ?? "", tailscaleDeviceId: iface.tailscaleDeviceId ?? "", tailscaleIsExitNode: iface.tailscaleIsExitNode, tailscaleIsSubnetRouter: iface.tailscaleIsSubnetRouter, tailscaleSubnets: iface.tailscaleSubnets ?? "", tailscaleTags: iface.tailscaleTags ?? "", tailscaleOs: iface.tailscaleOs ?? "", tailscaleVersion: iface.tailscaleVersion ?? "" }) }}
                           style={{ fontSize: "11px", background: "none", border: "none", cursor: "pointer", color: "var(--color-text-muted)", padding: 0 }}>Edit</button>
-                        <button onClick={() => deleteInterface(iface.id)}
-                          style={{ fontSize: "11px", background: "none", border: "none", cursor: "pointer", color: "var(--color-text-danger, var(--danger))", padding: 0 }}>×</button>
+                        <button onClick={() => deleteInterface(iface.id)} aria-label={`Remove interface ${iface.name}`} title="Remove interface"
+                          style={{ fontSize: "11px", background: "none", border: "none", cursor: "pointer", color: "var(--color-text-danger, var(--danger))", padding: "0 2px" }}>Remove</button>
                       </div>
                     </div>
                     {iface.ipAddress && (
-                      <div style={{ fontSize: "12px", fontFamily: "monospace", color: "var(--color-text-secondary)" }}>{iface.ipAddress}</div>
+                      <div className="dh-iface-line"><span className="dh-iface-addr">{iface.ipAddress}</span><CopyValue value={iface.ipAddress} what="IP" /></div>
                     )}
                     {iface.type === "TAILSCALE" && iface.tailscaleIp && (
                       <div style={{ fontSize: "12px", fontFamily: "monospace", color: "var(--accent)" }}>{iface.tailscaleIp}{iface.tailscaleHostname ? ` (${iface.tailscaleHostname})` : ""}</div>
                     )}
                     {iface.macAddress && (
-                      <div style={{ fontSize: "11px", fontFamily: "monospace", color: "var(--color-text-muted)" }}>{iface.macAddress}</div>
+                      <div className="dh-iface-line"><span className="dh-iface-addr" style={{ color: "var(--color-text-secondary)" }}>{iface.macAddress}</span><CopyValue value={iface.macAddress} what="MAC" /></div>
                     )}
                     {iface.type === "TAILSCALE" && (
                       <div style={{ marginTop: "3px", display: "flex", flexWrap: "wrap", gap: "4px" }}>
@@ -948,78 +956,101 @@ export default function AssetDetailPage() {
                       </div>
                     )}
                     {iface.notes && (
-                      <div style={{ fontSize: "11px", color: "var(--color-text-muted)", marginTop: "2px", fontStyle: "italic" }}>{iface.notes}</div>
+                      <div className="dh-iface-meta">{iface.notes}</div>
                     )}
                   </div>
                 ))
               )}
             </div>
+            </div>
 
-            {/* Primary user */}
-            {asset.person && (
-              <div style={card}>
-                <div style={cardTitle}>Primary User</div>
-                <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "10px" }}>
-                  <div style={{
-                    width: "34px", height: "34px", borderRadius: "50%", flexShrink: 0,
-                    background: "var(--color-background-hover)", border: "0.5px solid var(--color-border-tertiary)",
-                    display: "flex", alignItems: "center", justifyContent: "center",
-                    fontSize: "14px", fontWeight: 600, color: "var(--color-text-secondary)",
-                  }}>
-                    {asset.person.name.charAt(0).toUpperCase()}
-                  </div>
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ fontSize: "14px", fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{asset.person.name}</div>
-                    {asset.person.jobTitle && <div style={{ fontSize: "12px", color: "var(--color-text-muted)", marginTop: "1px" }}>{asset.person.jobTitle}</div>}
-                  </div>
+            {details.some(d => d.value) && (
+              <section style={{ ...card, marginBottom: 0 }} aria-labelledby="asset-details-h">
+                <h2 id="asset-details-h" style={cardTitle}>Details</h2>
+                <div className="dh-kv">
+                  {details.filter(d => d.value).map(d => (
+                    <div key={d.label} style={{ display: "contents" }}>
+                      <span className="dh-kv-k">{d.label}</span>
+                      <span className={`dh-kv-v${d.mono ? " mono" : ""}`} style={d.warn ? { color: "var(--color-text-danger, var(--danger))" } : undefined}>{d.value}</span>
+                    </div>
+                  ))}
                 </div>
-                {[
-                  { icon: "✉", value: asset.person.email, href: asset.person.email ? `mailto:${asset.person.email}` : null },
-                  { icon: "☎", value: asset.person.phone, href: asset.person.phone ? `tel:${asset.person.phone}` : null },
-                  { icon: "⊞", value: asset.person.m365Upn, mono: true },
-                ].filter(f => f.value).map(({ icon, value, href, mono }) => (
-                  <div key={icon} style={{ display: "flex", alignItems: "center", gap: "8px", padding: "4px 0", borderBottom: "0.5px solid var(--color-border-tertiary)" }}>
-                    <span style={{ fontSize: "12px", color: "var(--color-text-muted)", width: "14px", flexShrink: 0 }}>{icon}</span>
-                    {href ? (
-                      <a href={href} style={{ fontSize: "12px", color: "var(--color-text-secondary)", textDecoration: "none", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontFamily: mono ? "monospace" : "inherit" }}>
-                        {value}
-                      </a>
-                    ) : (
-                      <span style={{ fontSize: "12px", color: "var(--color-text-secondary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontFamily: mono ? "monospace" : "inherit" }}>{value}</span>
-                    )}
-                  </div>
-                ))}
-              </div>
+              </section>
             )}
 
-            {/* Credentials linked to this asset — RelationLinker handles + Link / Unlink + click-through */}
-            <RelationLinker
-              title="Credentials"
-              itemNoun="credential"
-              currentLinks={asset.credentials.map(c => ({
-                id: c.id,
-                label: c.label,
-                sublabel: c.username || undefined,
-                href: `/clients/${asset.location.client.id}?tab=Credentials&cred=${c.id}`,
-              }))}
-              searchEndpoint={`/api/clients/${asset.location.client.id}/credentials?excludeAssetId=${id}`}
-              clientScope={asset.location.client.id}
-              confirmUnlink
-              renderCreate={({ onCreated, onCancel }) => (
-                <NewCredentialForm clientId={asset.location.client.id} onCreated={onCreated} onCancel={onCancel} />
-              )}
-              onLink={async (childIds) => {
-                const res = await fetch(`/api/assets/${id}/credentials`, {
-                  method: "POST", headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({ childIds }),
-                })
-                if (res.ok) reloadAsset()
-              }}
-              onUnlink={async (childId) => {
-                const res = await fetch(`/api/assets/${id}/credentials?childId=${childId}`, { method: "DELETE" })
-                if (res.ok) reloadAsset()
-              }}
-            />
+            {/* Drivers & Support */}
+            {(asset.make || asset.driverUrl) && (
+              <div style={card}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "12px" }}>
+                  <div style={cardTitle}>Drivers & Support</div>
+                  {!driverEditing && (
+                    <div style={{ display: "flex", gap: "8px" }}>
+                      {!asset.driverUrl && (
+                        <button onClick={findDrivers} disabled={driverLooking}
+                          style={{ fontSize: "12px", padding: "3px 10px", borderRadius: "6px", border: "0.5px solid var(--color-border-secondary)", background: "transparent", cursor: "pointer", color: "var(--color-text-secondary)" }}>
+                          {driverLooking ? "Looking up…" : "Auto-find"}
+                        </button>
+                      )}
+                      {asset.driverUrl && (
+                        <>
+                          <button onClick={() => { setDriverEditUrl(asset.driverUrl ?? ""); setDriverEditing(true) }}
+                            style={{ fontSize: "12px", padding: "3px 10px", borderRadius: "6px", border: "0.5px solid var(--color-border-secondary)", background: "transparent", cursor: "pointer", color: "var(--color-text-secondary)" }}>Edit</button>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {asset.driverUrl && !driverEditing && (
+                  <a href={asset.driverUrl} target="_blank" rel="noopener noreferrer"
+                    style={{ fontSize: "13px", color: "var(--color-text-primary)", wordBreak: "break-all" }}>
+                    {asset.make ? `${asset.make} driver & support page` : "Driver & support page"} ↗
+                  </a>
+                )}
+
+                {driverEditing && (
+                  <div>
+                    <input value={driverEditUrl} onChange={e => setDriverEditUrl(e.target.value)} placeholder="https://…"
+                      style={{ width: "100%", padding: "7px 10px", fontSize: "13px", borderRadius: "7px", border: "0.5px solid var(--color-border-secondary)", background: "var(--color-background-primary)", color: "var(--color-text-primary)", boxSizing: "border-box", marginBottom: "8px" }} />
+                    <div style={{ display: "flex", gap: "8px" }}>
+                      <button onClick={() => saveDriverUrl(driverEditUrl)} disabled={driverSaving || !driverEditUrl.trim()}
+                        className="btn btn-primary">
+                        {driverSaving ? "Saving…" : "Save"}
+                      </button>
+                      <button onClick={() => setDriverEditing(false)}
+                        className="btn btn-ghost btn-sm">Cancel</button>
+                      {asset.driverUrl && (
+                        <button onClick={() => { clearDriverUrl(); setDriverEditing(false) }} disabled={driverSaving}
+                          style={{ marginLeft: "auto", fontSize: "12px", padding: "3px 10px", borderRadius: "6px", border: "none", background: "transparent", cursor: "pointer", color: "var(--color-text-danger)" }}>Remove link</button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {driverLookup && !driverEditing && (
+                  <div style={{ marginTop: asset.driverUrl ? "12px" : 0 }}>
+                    <div style={{ fontSize: "12px", color: "var(--color-text-muted)", marginBottom: "6px" }}>
+                      {driverLookup.source === "manufacturer" ? "Found manufacturer page:" : "No direct page — Google search:"}
+                    </div>
+                    <div style={{ fontSize: "12px", color: "var(--color-text-secondary)", wordBreak: "break-all", marginBottom: "10px", padding: "8px", background: "var(--color-background-primary)", borderRadius: "6px", border: "0.5px solid var(--color-border-tertiary)" }}>
+                      {driverLookup.url}
+                    </div>
+                    <div style={{ display: "flex", gap: "8px" }}>
+                      <button onClick={() => saveDriverUrl(driverLookup.url)} disabled={driverSaving}
+                        className="btn btn-primary">
+                        {driverSaving ? "Saving…" : "Save link"}
+                      </button>
+                      <a href={driverLookup.url} target="_blank" rel="noopener noreferrer"
+                        style={{ fontSize: "12px", padding: "5px 10px", borderRadius: "6px", border: "0.5px solid var(--color-border-secondary)", color: "var(--color-text-secondary)", textDecoration: "none" }}>
+                        Preview ↗
+                      </a>
+                      <button onClick={() => setDriverLookup(null)}
+                        style={{ fontSize: "12px", padding: "5px 10px", borderRadius: "6px", border: "none", background: "transparent", cursor: "pointer", color: "var(--color-text-muted)" }}>Dismiss</button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Synology Backups — NAS assets only */}
             {asset.assetType?.name === "NAS" && (
@@ -1117,6 +1148,137 @@ export default function AssetDetailPage() {
               </div>
             )}
 
+            {/* Switch/Router: port table */}
+            {asset.networkDevice && (
+              <div style={card}>
+                <div style={cardTitle}>Switch Ports ({asset.networkDevice.switchPorts.length}{asset.networkDevice.portCount ? ` / ${asset.networkDevice.portCount}` : ""})</div>
+                {asset.networkDevice.switchPorts.length === 0 ? (
+                  <div style={{ fontSize: "12px", color: "var(--color-text-muted)" }}>No ports configured. Manage ports in the Network tab.</div>
+                ) : (
+                  <div style={{ overflowX: "auto" }}>
+                    <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "12px" }}>
+                      <thead>
+                        <tr style={{ borderBottom: "0.5px solid var(--color-border-tertiary)", textAlign: "left" }}>
+                          <th style={{ padding: "4px 8px", color: "var(--color-text-muted)", fontWeight: 500 }}>#</th>
+                          <th style={{ padding: "4px 8px", color: "var(--color-text-muted)", fontWeight: 500 }}>Label</th>
+                          <th style={{ padding: "4px 8px", color: "var(--color-text-muted)", fontWeight: 500 }}>VLAN</th>
+                          <th style={{ padding: "4px 8px", color: "var(--color-text-muted)", fontWeight: 500 }}>PoE</th>
+                          <th style={{ padding: "4px 8px", color: "var(--color-text-muted)", fontWeight: 500 }}>Uplink</th>
+                          <th style={{ padding: "4px 8px", color: "var(--color-text-muted)", fontWeight: 500 }}>Connected To</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {asset.networkDevice.switchPorts.map((port: any) => (
+                          <tr key={port.id} style={{ borderBottom: "0.5px solid var(--color-border-tertiary)" }}>
+                            <td style={{ padding: "4px 8px", fontFamily: "monospace", color: "var(--color-text-secondary)" }}>{port.portNumber}</td>
+                            <td style={{ padding: "4px 8px", color: "var(--color-text-primary)" }}>{port.label || "—"}</td>
+                            <td style={{ padding: "4px 8px" }}>
+                              {port.vlan ? (
+                                <span style={{ fontSize: "10px", padding: "1px 6px", borderRadius: "4px", background: port.vlan.color + "22", color: port.vlan.color, fontWeight: 500 }}>
+                                  {port.vlan.vlanNumber} {port.vlan.name}
+                                </span>
+                              ) : "—"}
+                            </td>
+                            <td style={{ padding: "4px 8px" }}>{port.isPoe ? "✓" : ""}</td>
+                            <td style={{ padding: "4px 8px" }}>{port.isUplink ? "✓" : ""}</td>
+                            <td style={{ padding: "4px 8px" }}>
+                              {port.asset ? (
+                                <a href={`/assets/${port.asset.id}`} style={{ color: "var(--color-accent)", textDecoration: "none", fontSize: "12px" }}>
+                                  {port.asset.friendlyName || port.asset.name}
+                                </a>
+                              ) : "—"}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* NVR/DVR: camera list */}
+            {asset.cameraSystemsFull?.length > 0 && asset.cameraSystemsFull.some((s: any) => s.cameras?.length > 0) && (
+              <div style={card}>
+                <div style={cardTitle}>Cameras</div>
+                {asset.cameraSystemsFull.map((sys: any) => (
+                  <div key={sys.id}>
+                    {asset.cameraSystemsFull.length > 1 && (
+                      <div style={{ fontSize: "12px", fontWeight: 500, color: "var(--color-text-secondary)", marginBottom: "6px", marginTop: "4px" }}>{sys.name}</div>
+                    )}
+                    {sys.cameras.map((cam: any, i: number) => (
+                      <div key={cam.id} style={{ paddingBottom: "8px", marginBottom: "8px", borderBottom: i < sys.cameras.length - 1 ? "0.5px solid var(--color-border-tertiary)" : "none" }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                          <span style={{ fontSize: "13px", fontWeight: 500, color: "var(--color-text-primary)" }}>{cam.name}</span>
+                          {cam.resolution && (
+                            <span style={{ fontSize: "10px", padding: "1px 5px", borderRadius: "3px", background: "rgba(99,102,241,0.15)", color: "#818cf8" }}>
+                              {cam.resolution}
+                            </span>
+                          )}
+                          {cam.type && cam.type !== "IP_POE" && (
+                            <span style={{ fontSize: "10px", padding: "1px 5px", borderRadius: "3px", background: "rgba(148,163,184,0.15)", color: "var(--muted)" }}>
+                              {cam.type.replace(/_/g, " ")}
+                            </span>
+                          )}
+                        </div>
+                        <div style={{ fontSize: "11px", color: "var(--color-text-muted)", marginTop: "2px", display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                          {cam.location && <span>{cam.location}</span>}
+                          {cam.make && cam.model ? <span>{cam.make} {cam.model}</span> : cam.model && <span>{cam.model}</span>}
+                          {cam.ipAddress && <span style={{ fontFamily: "monospace" }}>{cam.ipAddress}</span>}
+                          {cam.recordingSchedule && <span>Rec: {cam.recordingSchedule.replace(/_/g, "/")}</span>}
+                        </div>
+                        {cam.coverageNotes && (
+                          <div style={{ fontSize: "10px", color: "var(--color-text-muted)", fontStyle: "italic", marginTop: "3px" }}>
+                            {cam.coverageNotes}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* ── Rail: who / where / related (only what exists) ── */}
+          <div className="dh-asset-rail">
+            {/* Primary user */}
+            {asset.person && (
+              <div style={card}>
+                <div style={cardTitle}>Primary User</div>
+                <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "10px" }}>
+                  <div style={{
+                    width: "34px", height: "34px", borderRadius: "50%", flexShrink: 0,
+                    background: "var(--color-background-hover)", border: "0.5px solid var(--color-border-tertiary)",
+                    display: "flex", alignItems: "center", justifyContent: "center",
+                    fontSize: "14px", fontWeight: 600, color: "var(--color-text-secondary)",
+                  }}>
+                    {asset.person.name.charAt(0).toUpperCase()}
+                  </div>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontSize: "14px", fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{asset.person.name}</div>
+                    {asset.person.jobTitle && <div style={{ fontSize: "12px", color: "var(--color-text-muted)", marginTop: "1px" }}>{asset.person.jobTitle}</div>}
+                  </div>
+                </div>
+                {[
+                  { icon: "✉", value: asset.person.email, href: asset.person.email ? `mailto:${asset.person.email}` : null },
+                  { icon: "☎", value: asset.person.phone, href: asset.person.phone ? `tel:${asset.person.phone}` : null },
+                  { icon: "⊞", value: asset.person.m365Upn, mono: true },
+                ].filter(f => f.value).map(({ icon, value, href, mono }) => (
+                  <div key={icon} style={{ display: "flex", alignItems: "center", gap: "8px", padding: "4px 0", borderBottom: "0.5px solid var(--color-border-tertiary)" }}>
+                    <span style={{ fontSize: "12px", color: "var(--color-text-muted)", width: "14px", flexShrink: 0 }}>{icon}</span>
+                    {href ? (
+                      <a href={href} style={{ fontSize: "12px", color: "var(--color-text-secondary)", textDecoration: "none", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontFamily: mono ? "monospace" : "inherit" }}>
+                        {value}
+                      </a>
+                    ) : (
+                      <span style={{ fontSize: "12px", color: "var(--color-text-secondary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontFamily: mono ? "monospace" : "inherit" }}>{value}</span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
             {/* Location */}
             <div style={card}>
               <div style={cardTitle}>Location</div>
@@ -1166,7 +1328,8 @@ export default function AssetDetailPage() {
               </div>
             )}
 
-            {/* Linked Assets */}
+            {/* Linked Assets — only when there are some, or the form is open */}
+            {(assetLinks.length > 0 || showAddLink) && (
             <div style={card}>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "12px" }}>
                 <div style={cardTitle}>Linked Assets</div>
@@ -1284,9 +1447,9 @@ export default function AssetDetailPage() {
                             <div style={{ fontSize: "11px", color: "var(--color-text-muted)", fontStyle: "italic", marginTop: "1px" }}>{link.notes}</div>
                           )}
                         </div>
-                        <button onClick={() => removeAssetLink(link.id)}
-                          style={{ fontSize: "11px", background: "none", border: "none", cursor: "pointer", color: "var(--color-text-danger, var(--danger))", padding: 0, flexShrink: 0 }}>
-                          x
+                        <button onClick={() => removeAssetLink(link.id)} aria-label={`Unlink ${other.friendlyName || other.name}`} title="Unlink"
+                          style={{ fontSize: "11px", background: "none", border: "none", cursor: "pointer", color: "var(--color-text-danger, var(--danger))", padding: "0 2px", flexShrink: 0 }}>
+                          Unlink
                         </button>
                       </div>
                     </div>
@@ -1294,10 +1457,13 @@ export default function AssetDetailPage() {
                 })
               )}
             </div>
+            )}
 
             {/* Attachments — files attached directly to this asset */}
             <AttachmentsPanel entityType="asset" entityId={asset.id} compact />
 
+            {(linkedDocuments.length > 0 || openLinkers.includes("Documents")) && (
+              <>
             {/* Documents linked to this asset */}
             <RelationLinker
               title="Documents"
@@ -1322,7 +1488,10 @@ export default function AssetDetailPage() {
                 if (res.ok) fetchAssetLinks()
               }}
             />
-
+              </>
+            )}
+            {(linkedLicenses.length > 0 || openLinkers.includes("Licenses")) && (
+              <>
             <RelationLinker
               title="Licenses"
               itemNoun="license"
@@ -1346,7 +1515,10 @@ export default function AssetDetailPage() {
                 if (res.ok) fetchAssetLinks()
               }}
             />
-
+              </>
+            )}
+            {(linkedApplications.length > 0 || openLinkers.includes("Applications")) && (
+              <>
             <RelationLinker
               title="Applications"
               itemNoun="application"
@@ -1369,7 +1541,10 @@ export default function AssetDetailPage() {
                 if (res.ok) fetchAssetLinks()
               }}
             />
-
+              </>
+            )}
+            {(linkedRunbooks.length > 0 || openLinkers.includes("Runbooks")) && (
+              <>
             <RelationLinker
               title="Runbooks"
               itemNoun="runbook"
@@ -1392,7 +1567,10 @@ export default function AssetDetailPage() {
                 if (res.ok) fetchAssetLinks()
               }}
             />
-
+              </>
+            )}
+            {(linkedWebsites.length > 0 || openLinkers.includes("Websites")) && (
+              <>
             <RelationLinker
               title="Websites"
               itemNoun="website"
@@ -1415,96 +1593,7 @@ export default function AssetDetailPage() {
                 if (res.ok) fetchAssetLinks()
               }}
             />
-
-            {/* Switch/Router: port table */}
-            {asset.networkDevice && (
-              <div style={card}>
-                <div style={cardTitle}>Switch Ports ({asset.networkDevice.switchPorts.length}{asset.networkDevice.portCount ? ` / ${asset.networkDevice.portCount}` : ""})</div>
-                {asset.networkDevice.switchPorts.length === 0 ? (
-                  <div style={{ fontSize: "12px", color: "var(--color-text-muted)" }}>No ports configured. Manage ports in the Network tab.</div>
-                ) : (
-                  <div style={{ overflowX: "auto" }}>
-                    <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "12px" }}>
-                      <thead>
-                        <tr style={{ borderBottom: "0.5px solid var(--color-border-tertiary)", textAlign: "left" }}>
-                          <th style={{ padding: "4px 8px", color: "var(--color-text-muted)", fontWeight: 500 }}>#</th>
-                          <th style={{ padding: "4px 8px", color: "var(--color-text-muted)", fontWeight: 500 }}>Label</th>
-                          <th style={{ padding: "4px 8px", color: "var(--color-text-muted)", fontWeight: 500 }}>VLAN</th>
-                          <th style={{ padding: "4px 8px", color: "var(--color-text-muted)", fontWeight: 500 }}>PoE</th>
-                          <th style={{ padding: "4px 8px", color: "var(--color-text-muted)", fontWeight: 500 }}>Uplink</th>
-                          <th style={{ padding: "4px 8px", color: "var(--color-text-muted)", fontWeight: 500 }}>Connected To</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {asset.networkDevice.switchPorts.map((port: any) => (
-                          <tr key={port.id} style={{ borderBottom: "0.5px solid var(--color-border-tertiary)" }}>
-                            <td style={{ padding: "4px 8px", fontFamily: "monospace", color: "var(--color-text-secondary)" }}>{port.portNumber}</td>
-                            <td style={{ padding: "4px 8px", color: "var(--color-text-primary)" }}>{port.label || "—"}</td>
-                            <td style={{ padding: "4px 8px" }}>
-                              {port.vlan ? (
-                                <span style={{ fontSize: "10px", padding: "1px 6px", borderRadius: "4px", background: port.vlan.color + "22", color: port.vlan.color, fontWeight: 500 }}>
-                                  {port.vlan.vlanNumber} {port.vlan.name}
-                                </span>
-                              ) : "—"}
-                            </td>
-                            <td style={{ padding: "4px 8px" }}>{port.isPoe ? "✓" : ""}</td>
-                            <td style={{ padding: "4px 8px" }}>{port.isUplink ? "✓" : ""}</td>
-                            <td style={{ padding: "4px 8px" }}>
-                              {port.asset ? (
-                                <a href={`/assets/${port.asset.id}`} style={{ color: "var(--color-accent)", textDecoration: "none", fontSize: "12px" }}>
-                                  {port.asset.friendlyName || port.asset.name}
-                                </a>
-                              ) : "—"}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* NVR/DVR: camera list */}
-            {asset.cameraSystemsFull?.length > 0 && asset.cameraSystemsFull.some((s: any) => s.cameras?.length > 0) && (
-              <div style={card}>
-                <div style={cardTitle}>Cameras</div>
-                {asset.cameraSystemsFull.map((sys: any) => (
-                  <div key={sys.id}>
-                    {asset.cameraSystemsFull.length > 1 && (
-                      <div style={{ fontSize: "12px", fontWeight: 500, color: "var(--color-text-secondary)", marginBottom: "6px", marginTop: "4px" }}>{sys.name}</div>
-                    )}
-                    {sys.cameras.map((cam: any, i: number) => (
-                      <div key={cam.id} style={{ paddingBottom: "8px", marginBottom: "8px", borderBottom: i < sys.cameras.length - 1 ? "0.5px solid var(--color-border-tertiary)" : "none" }}>
-                        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                          <span style={{ fontSize: "13px", fontWeight: 500, color: "var(--color-text-primary)" }}>{cam.name}</span>
-                          {cam.resolution && (
-                            <span style={{ fontSize: "10px", padding: "1px 5px", borderRadius: "3px", background: "rgba(99,102,241,0.15)", color: "#818cf8" }}>
-                              {cam.resolution}
-                            </span>
-                          )}
-                          {cam.type && cam.type !== "IP_POE" && (
-                            <span style={{ fontSize: "10px", padding: "1px 5px", borderRadius: "3px", background: "rgba(148,163,184,0.15)", color: "var(--muted)" }}>
-                              {cam.type.replace(/_/g, " ")}
-                            </span>
-                          )}
-                        </div>
-                        <div style={{ fontSize: "11px", color: "var(--color-text-muted)", marginTop: "2px", display: "flex", flexWrap: "wrap", gap: "8px" }}>
-                          {cam.location && <span>{cam.location}</span>}
-                          {cam.make && cam.model ? <span>{cam.make} {cam.model}</span> : cam.model && <span>{cam.model}</span>}
-                          {cam.ipAddress && <span style={{ fontFamily: "monospace" }}>{cam.ipAddress}</span>}
-                          {cam.recordingSchedule && <span>Rec: {cam.recordingSchedule.replace(/_/g, "/")}</span>}
-                        </div>
-                        {cam.coverageNotes && (
-                          <div style={{ fontSize: "10px", color: "var(--color-text-muted)", fontStyle: "italic", marginTop: "3px" }}>
-                            {cam.coverageNotes}
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                ))}
-              </div>
+              </>
             )}
 
             {/* TicketHub Tickets linked to this asset */}
@@ -1548,6 +1637,15 @@ export default function AssetDetailPage() {
               </div>
             )}
 
+            {(emptyLinkers.length > 0 || (assetLinks.length === 0 && !showAddLink)) && (
+              <div className="dh-related-more">
+                <span>Link:</span>
+                {assetLinks.length === 0 && !showAddLink && <button type="button" className="dh-chip-btn" onClick={() => setShowAddLink(true)}>+ Asset</button>}
+                {emptyLinkers.map(k => (
+                  <button key={k} type="button" className="dh-chip-btn" onClick={() => setOpenLinkers(o => [...o, k])}>+ {LINKER_KEYS[k]}</button>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       </div>
