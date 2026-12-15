@@ -2285,7 +2285,7 @@ export default function ClientDetailPage() {
         )}
 
         {activeTab === "Assets" && (
-          <div style={{ maxWidth: "960px" }}>
+          <div style={{ maxWidth: "1240px" }}>
             <AssetDuplicatesBanner clientId={client.id} isAdmin={isAdmin} />
             <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: "16px" }}>
               <button onClick={() => { setShowAddAsset(true); if (assetTypes.length === 0) fetchAssetTypes(); if (subnets.length === 0) fetchSubnets() }} className="btn btn-secondary">
@@ -2425,10 +2425,10 @@ export default function ClientDetailPage() {
               <div style={{ display: "flex", gap: "8px", alignItems: "center", marginBottom: "16px", flexWrap: "wrap" }}>
                 <input
                   type="text"
-                  placeholder="Search name, serial..."
+                  placeholder="Search name, IP, MAC, serial…"
                   value={assetSearch}
                   onChange={e => setAssetSearch(e.target.value)}
-                  style={{ padding: "6px 10px", fontSize: "13px", border: "0.5px solid var(--color-border-secondary)", borderRadius: "7px", background: "var(--color-background-primary)", color: "var(--color-text-primary)", width: "200px" }}
+                  style={{ padding: "6px 10px", fontSize: "13px", border: "0.5px solid var(--color-border-secondary)", borderRadius: "7px", background: "var(--color-background-primary)", color: "var(--color-text-primary)", width: "240px" }}
                 />
                 <select
                   value={assetStatusFilter}
@@ -2506,7 +2506,7 @@ export default function ClientDetailPage() {
                   </div>
                   <div style={{ border: "0.5px solid var(--color-border-tertiary)", borderRadius: "10px", overflow: "hidden" }}>
                     <div style={{
-                      display: "grid", gridTemplateColumns: "minmax(180px, 1fr) 150px 160px 110px 120px 90px 1fr",
+                      display: "grid", gridTemplateColumns: "minmax(150px, 2fr) 150px minmax(110px, 1.2fr) minmax(90px, 0.9fr) minmax(80px, 0.8fr) 80px minmax(150px, 2fr)",
                       padding: "8px 16px", background: "var(--color-background-secondary)",
                       borderBottom: "0.5px solid var(--color-border-tertiary)",
                     }}>
@@ -2623,7 +2623,7 @@ export default function ClientDetailPage() {
                       <div
                         onClick={() => router.push(`/assets/${asset.id}`)}
                         style={{
-                        display: "grid", gridTemplateColumns: "minmax(180px, 1fr) 150px 160px 110px 120px 90px 1fr",
+                        display: "grid", gridTemplateColumns: "minmax(150px, 2fr) 150px minmax(110px, 1.2fr) minmax(90px, 0.9fr) minmax(80px, 0.8fr) 80px minmax(150px, 2fr)",
                         padding: "10px 16px", background: "var(--color-background-primary)",
                         borderBottom: expandedAssetHistory[asset.id] !== undefined ? "none" : (i < assetsByType[key].length - 1 ? "0.5px solid var(--color-border-tertiary)" : "none"),
                         alignItems: "center",
@@ -2669,7 +2669,7 @@ export default function ClientDetailPage() {
                             {statusLabel[asset.status] ?? asset.status}
                           </span>
                         </div>
-                        <div style={{ display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap" }}>
+                        <div style={{ display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end" }}>
                           <button
                             onClick={() => toggleAssetFavorite(asset.id, asset.isFavorite)}
                             title={asset.isFavorite ? "Remove from dashboard" : "Pin to dashboard"}
