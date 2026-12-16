@@ -80,6 +80,13 @@ describe("assets", () => {
     const r = await call({ op: "createAsset", actorEmail: ADMIN, clientId: clientA, locationId: locA, fields: { name: "Other", serial: "cn8b1k0q" }, idempotencyKey: op(), source: src() })
     expect(r.status).toBe(409); expect(r.json.code).toBe("duplicate"); expect(r.json.current.id).toBe(created.id)
   })
+  it("a MAC-only create is not a duplicate of a device without a serial", async () => {
+    await prisma.asset.create({ data: { locationId: locA, name: "NO-SERIAL-PRINTER" } })
+    const r = await call({ op: "createAsset", actorEmail: ADMIN, clientId: clientA, locationId: locA, fields: { name: "SW-1", macAddress: "74:AC:B9:12:3E:F0" }, idempotencyKey: op(), source: src() })
+    expect(r.status).toBe(200)
+    const again = await call({ op: "createAsset", actorEmail: ADMIN, clientId: clientA, locationId: locA, fields: { name: "SW-1b", macAddress: "74-ac-b9-12-3e-f0" }, idempotencyKey: op(), source: src() })
+    expect(again.status).toBe(409); expect(again.json.current.id).toBe(r.json.asset.id)
+  })
   it("matches by normalised serial and MAC", async () => {
     const r = await call({ op: "matchAssets", actorEmail: ADMIN, clientId: clientA, identifiers: { serials: ["cn 8b1k0q"], macs: ["00-1A-2B-3C-4D-5E"] } })
     expect(r.json.results[0].candidates[0].asset.id).toBe(created.id)

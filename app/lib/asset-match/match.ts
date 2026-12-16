@@ -13,18 +13,24 @@ export async function findAssetIdsByNormalised(
   opts: { clientId?: string; limit?: number } = {},
 ): Promise<string[]> {
   const limit = opts.limit ?? 10
-  if (ns.length < 5 && nm.length !== 12) return []
+  // Only a usable value is compared: an empty serial must never "equal" every asset whose
+  // serial is empty (a MAC-only lookup used to match any serial-less device).
+  const useSerial = ns.length >= 5
+  const useMac = nm.length === 12
+  if (!useSerial && !useMac) return []
+  const sv = useSerial ? ns : null
+  const mv = useMac ? nm : null
   const rows = opts.clientId
     ? await prisma.$queryRaw<{ id: string }[]>`
         SELECT a.id FROM "Asset" a JOIN "Location" l ON l.id = a."locationId"
         WHERE l."clientId" = ${opts.clientId}
-          AND (regexp_replace(upper(coalesce(a.serial,'')), '[^A-Z0-9]', '', 'g') = ${ns}
-            OR regexp_replace(upper(coalesce(a."macAddress",'')), '[^0-9A-F]', '', 'g') = ${nm})
+          AND ((${sv}::text IS NOT NULL AND regexp_replace(upper(coalesce(a.serial,'')), '[^A-Z0-9]', '', 'g') = ${sv}::text)
+            OR (${mv}::text IS NOT NULL AND regexp_replace(upper(coalesce(a."macAddress",'')), '[^0-9A-F]', '', 'g') = ${mv}::text))
         LIMIT ${limit}`
     : await prisma.$queryRaw<{ id: string }[]>`
         SELECT a.id FROM "Asset" a
-        WHERE regexp_replace(upper(coalesce(a.serial,'')), '[^A-Z0-9]', '', 'g') = ${ns}
-           OR regexp_replace(upper(coalesce(a."macAddress",'')), '[^0-9A-F]', '', 'g') = ${nm}
+        WHERE (${sv}::text IS NOT NULL AND regexp_replace(upper(coalesce(a.serial,'')), '[^A-Z0-9]', '', 'g') = ${sv}::text)
+           OR (${mv}::text IS NOT NULL AND regexp_replace(upper(coalesce(a."macAddress",'')), '[^0-9A-F]', '', 'g') = ${mv}::text)
         LIMIT ${limit}`
   return rows.map((r) => r.id)
 }
