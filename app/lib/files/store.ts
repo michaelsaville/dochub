@@ -14,7 +14,7 @@ import { scanBuffer } from "./clamav"
 import { detectMime, imageDimensions, ingestSearchableText } from "./ingest"
 import { isPreviewable } from "./preview-policy"
 
-export const UPLOAD_DIR = "/uploads"
+export const UPLOAD_DIR = process.env.UPLOAD_DIR || "/uploads"
 export const MAX_SIZE = 100 * 1024 * 1024 // 100MB
 
 export type StoreError = { error: string; status: number }

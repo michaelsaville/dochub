@@ -10,6 +10,7 @@ import NewCredentialForm from "@/components/NewCredentialForm"
 import { statusColor } from "@/lib/asset-status"
 import Link from "next/link"
 import { setContextClient } from "@/lib/context-client"
+import NoteMentions from "@/components/asset/NoteMentions"
 import { CopyValue, CredentialRow, Fact, LinkifiedText, AssetPrevNext, hostLabel } from "@/components/asset/AssetBits"
 
 const LINKER_KEYS = { Documents: "Document", Licenses: "License", Applications: "Application", Runbooks: "Runbook", Websites: "Website" } as const
@@ -792,6 +793,8 @@ export default function AssetDetailPage() {
                 <LinkifiedText text={asset.notes} />
               </section>
             )}
+
+            <NoteMentions assetId={id as string} cardStyle={card} titleStyle={cardTitle} />
 
             <div style={{ display: "contents" }}>
             {/* Network Interfaces */}

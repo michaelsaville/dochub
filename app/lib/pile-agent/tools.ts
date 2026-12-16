@@ -8,6 +8,7 @@ import { openValue } from "@/lib/notes-intake-secrets"
 import { scopeAllows, scopeWhere, type ClientScope } from "@/lib/client-scope"
 import { ASSET_CATEGORIES, ASSET_FIELDS } from "./apply"
 import { checkIp, checkMac, checkSerial, normMac, normSerial } from "./identifiers"
+import { findAssetIdsByNormalised } from "@/lib/asset-match/match"
 import { harvestEntitySecrets, redactDeep, redactText, resolveHandles, sealJson, type SecretMap } from "./secrets"
 import { imageRefKey, listViewables, renderViewable } from "./sources"
 
@@ -233,11 +234,7 @@ async function findAsset(a: z.infer<typeof FindAsset>, ctx: ToolCtx): Promise<To
   })
   // normalised serial / MAC equality catches "AB-12 34" vs "AB1234" and colon/dash MAC styles
   if (ns.length >= 5 || nm.length === 12) {
-    const extra = await prisma.$queryRaw<{ id: string }[]>`
-      SELECT a.id FROM "Asset" a
-      WHERE regexp_replace(upper(coalesce(a.serial,'')), '[^A-Z0-9]', '', 'g') = ${ns}
-         OR regexp_replace(upper(coalesce(a."macAddress",'')), '[^0-9A-F]', '', 'g') = ${nm}
-      LIMIT 10`
+    const extra = (await findAssetIdsByNormalised(ns, nm)).map((id) => ({ id }))
     const have = new Set(rows.map((r) => r.id))
     const ids = extra.map((e) => e.id).filter((id) => !have.has(id))
     if (ids.length) {
