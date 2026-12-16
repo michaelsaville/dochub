@@ -613,7 +613,7 @@ export async function undo(actor: Actor, args: any) {
   if (prior) throw new BffError(409, "already_undone", "This change was already undone")
   if (row.action === "note.asset.attach") {
     await undoAttach(actor, row)
-    await audit(actor, { action: "note.undo", entityType: "asset", entityId: row.entityId, clientId: row.clientId || "", summary: "Removed label photo attached from Note", extra: { undoOf: row.id } })
+    await audit(actor, { action: "note.undo", entityType: "asset", entityId: row.entityId, clientId: row.clientId || "", summary: "Removed a file attached from Note", extra: { undoOf: row.id } })
     return { ok: true }
   }
   const afterAt = meta.afterUpdatedAt ? new Date(meta.afterUpdatedAt) : null

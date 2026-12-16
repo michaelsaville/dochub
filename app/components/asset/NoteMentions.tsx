@@ -4,7 +4,7 @@ import { useEffect, useState } from "react"
 
 type Mention = { noteId: string; title: string; url: string | null; notebook: string | null; lastAt: string; who: string; actions: string[] }
 
-const ACTION_LABEL: Record<string, string> = { create: "created", update: "updated", link: "linked", attach: "attached photo" }
+const ACTION_LABEL: Record<string, string> = { create: "created", update: "updated", link: "linked", attach: "attached a file" }
 
 /**
  * "Mentioned in notes" — read-only list of Note-app notes that linked to or
