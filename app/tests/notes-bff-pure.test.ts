@@ -71,6 +71,9 @@ describe("appendNote", () => {
   it("handles in text don't count as plaintext", () => {
     expect(findPlaintextSecrets("password: ⟦secret:1⟧")).toEqual([])
     expect(findPlaintextSecrets("pw: ••••••")).toEqual([])
+    // an unlabelled login pair under a device row (seen in real notes)
+    expect(findPlaintextSecrets("admin / Hunter2pass!")).toContain("login-pair")
+    expect(findPlaintextSecrets("Admin / Office")).toEqual([])
   })
   it("source must carry a noteId and an https url", () => {
     expect(code(() => parseSource({}))).toBe("400:invalid")

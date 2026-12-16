@@ -45,6 +45,8 @@ const API_KEYISH = /\b(sk-[A-Za-z0-9_-]{16,}|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0
  * Used as the last line of defence before text lands in Asset.notes.
  * Values already replaced by handles (⟦secret:N⟧) or masks (••••) don't count.
  */
+const LOGIN_PAIR = /\b(admin|administrator|root|ubnt|cisco|support|manager|guest|user|pi)\s*[/|\\]\s*(\S{3,64})/gi
+
 export function findPlaintextSecrets(text: string | null | undefined): string[] {
   if (!text) return []
   const hits: string[] = []
@@ -52,6 +54,13 @@ export function findPlaintextSecrets(text: string | null | undefined): string[] 
     const val = m[3]
     if (/^⟦secret:/.test(val) || /^[•*·]+$/.test(val)) continue
     hits.push(m[1].toLowerCase())
+  }
+  // "admin / P@ssw0rd" — a common login name, a slash, then the secret (no label). The value
+  // must look like a password (a digit or symbol), so "Admin / Office" is not flagged.
+  for (const m of text.matchAll(LOGIN_PAIR)) {
+    const val = m[2]
+    if (/^⟦secret:/.test(val) || /^[•*·]+$/.test(val)) continue
+    if (/[0-9!@#$%^&*()_+=\[\]{};:'",.<>?\\|`~-]/.test(val)) hits.push("login-pair")
   }
   if (URL_CREDS.test(text)) hits.push("url-credentials")
   if (PRIVATE_KEY.test(text)) hits.push("private-key")

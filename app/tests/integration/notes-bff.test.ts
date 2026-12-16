@@ -86,20 +86,20 @@ describe("assets", () => {
     expect(r.json.results[1].candidates[0].matchedOn).toContain("mac-exact")
   })
   it("refuses model-injected status / locationId", async () => {
-    const r = await call({ op: "updateAsset", actorEmail: ADMIN, assetId: created.id, baseUpdatedAt: created.updatedAt, patch: { status: "RETIRED", locationId: locB }, idempotencyKey: op(), source: src() })
+    const r = await call({ op: "updateAsset", actorEmail: ADMIN, clientId: clientA, assetId: created.id, baseUpdatedAt: created.updatedAt, patch: { status: "RETIRED", locationId: locB }, idempotencyKey: op(), source: src() })
     expect(r.status).toBe(422); expect(r.json.code).toBe("field_not_allowed")
     expect((await prisma.asset.findUnique({ where: { id: created.id } }))!.status).toBe("ACTIVE")
   })
   it("refuses a plaintext secret in appendNote", async () => {
-    const r = await call({ op: "updateAsset", actorEmail: ADMIN, assetId: created.id, baseUpdatedAt: created.updatedAt, patch: {}, appendNote: "admin password: Hunter22!", idempotencyKey: op(), source: src() })
+    const r = await call({ op: "updateAsset", actorEmail: ADMIN, clientId: clientA, assetId: created.id, baseUpdatedAt: created.updatedAt, patch: {}, appendNote: "admin password: Hunter22!", idempotencyKey: op(), source: src() })
     expect(r.status).toBe(422); expect(r.json.code).toBe("plaintext_secret")
   })
   it("409s on a stale baseUpdatedAt and returns current", async () => {
-    const r = await call({ op: "updateAsset", actorEmail: ADMIN, assetId: created.id, baseUpdatedAt: "2020-01-01T00:00:00.000Z", patch: { room: "Closet" }, idempotencyKey: op(), source: src() })
+    const r = await call({ op: "updateAsset", actorEmail: ADMIN, clientId: clientA, assetId: created.id, baseUpdatedAt: "2020-01-01T00:00:00.000Z", patch: { room: "Closet" }, idempotencyKey: op(), source: src() })
     expect(r.status).toBe(409); expect(r.json.current.id).toBe(created.id)
   })
   it("updates, reports fieldChangedAt, then undo restores; second undo refused", async () => {
-    const r = await call({ op: "updateAsset", actorEmail: ADMIN, assetId: created.id, baseUpdatedAt: created.updatedAt, patch: { ipAddress: "10.0.1.21", room: "Front" }, appendNote: "Replaced NIC", idempotencyKey: op(), source: src() })
+    const r = await call({ op: "updateAsset", actorEmail: ADMIN, clientId: clientA, assetId: created.id, baseUpdatedAt: created.updatedAt, patch: { ipAddress: "10.0.1.21", room: "Front" }, appendNote: "Replaced NIC", idempotencyKey: op(), source: src() })
     expect(r.status).toBe(200)
     expect(r.json.asset.ipAddress).toBe("10.0.1.21")
     expect(r.json.asset.fieldChangedAt.ipAddress).toBeTruthy()
@@ -112,17 +112,28 @@ describe("assets", () => {
   })
   it("refuses undo after a conflicting DocHub edit", async () => {
     const cur = await prisma.asset.findUnique({ where: { id: created.id } })
-    const r = await call({ op: "updateAsset", actorEmail: ADMIN, assetId: created.id, baseUpdatedAt: cur!.updatedAt.toISOString(), patch: { room: "Lab" }, idempotencyKey: op(), source: src() })
+    const r = await call({ op: "updateAsset", actorEmail: ADMIN, clientId: clientA, assetId: created.id, baseUpdatedAt: cur!.updatedAt.toISOString(), patch: { room: "Lab" }, idempotencyKey: op(), source: src() })
     expect(r.status).toBe(200)
     await prisma.asset.update({ where: { id: created.id }, data: { model: "edited in DocHub" } })
     const u = await call({ op: "undo", actorEmail: ADMIN, auditId: r.json.auditId })
     expect(u.status).toBe(409); expect(u.json.code).toBe("conflict")
   })
   it("link is audit-only and shows under Mentioned in notes", async () => {
-    const r = await call({ op: "linkAsset", actorEmail: ADMIN, assetId: created.id, source: src("note-2") })
+    const r = await call({ op: "linkAsset", actorEmail: ADMIN, clientId: clientA, assetId: created.id, source: src("note-2") })
     expect(r.status).toBe(200)
     const m = await noteMentionsForAsset(created.id)
     expect(m.map((x) => x.noteId)).toEqual(expect.arrayContaining([`note-1-${RUN}`, `note-2-${RUN}`]))
+  })
+})
+
+describe("note client must own the asset", () => {
+  it("an ADMIN can't change client B's asset from a note filed under client A", async () => {
+    const b = await prisma.asset.findUnique({ where: { id: assetB } })
+    const u = await call({ op: "updateAsset", actorEmail: ADMIN, clientId: clientA, assetId: assetB, baseUpdatedAt: b!.updatedAt.toISOString(), patch: { room: "x" }, idempotencyKey: op(), source: src() })
+    expect(u.status).toBe(422); expect(u.json.code).toBe("wrong_client_asset")
+    const n = await call({ op: "updateAsset", actorEmail: ADMIN, assetId: assetB, baseUpdatedAt: b!.updatedAt.toISOString(), patch: { room: "x" }, idempotencyKey: op(), source: src() })
+    expect(n.status).toBe(400)
+    expect((await prisma.asset.findUnique({ where: { id: assetB } }))!.room).toBe(b!.room)
   })
 })
 
@@ -131,7 +142,7 @@ describe("client scope (TECH assigned to A only)", () => {
     const g = await call({ op: "getAssets", actorEmail: TECH, assetIds: [assetB] })
     expect(g.json.assets).toEqual([null])
     const b = await prisma.asset.findUnique({ where: { id: assetB } })
-    const u = await call({ op: "updateAsset", actorEmail: TECH, assetId: assetB, baseUpdatedAt: b!.updatedAt.toISOString(), patch: { room: "x" }, idempotencyKey: op(), source: src() })
+    const u = await call({ op: "updateAsset", actorEmail: TECH, clientId: clientB, assetId: assetB, baseUpdatedAt: b!.updatedAt.toISOString(), patch: { room: "x" }, idempotencyKey: op(), source: src() })
     expect(u.status).toBe(403)
     expect((await call({ op: "matchAssets", actorEmail: TECH, clientId: clientB, identifiers: {} })).status).toBe(403)
   })
@@ -187,7 +198,7 @@ describe("attachFile (label photo → asset)", () => {
   beforeAll(async () => {
     assetId = (await prisma.asset.create({ data: { locationId: locA, name: "LABEL-TEST" } })).id
   })
-  const body = (over: any = {}) => ({ op: "attachFile", actorEmail: ADMIN, assetId, filename: "label.png", mimeType: "image/png", contentBase64: png.toString("base64"), sha256: sha(png), idempotencyKey: op(), source: src("note-photo"), ...over })
+  const body = (over: any = {}) => ({ op: "attachFile", actorEmail: ADMIN, clientId: clientA, assetId, filename: "label.png", mimeType: "image/png", contentBase64: png.toString("base64"), sha256: sha(png), idempotencyKey: op(), source: src("note-photo"), ...over })
 
   it("refuses an unsupported type (422) and a sha256 mismatch (400)", async () => {
     const r1 = await call(body({ mimeType: "text/html" }))

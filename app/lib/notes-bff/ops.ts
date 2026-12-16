@@ -321,12 +321,26 @@ export async function createAsset(actor: Actor, args: any) {
   }, (prior) => assetResult(prior.entityId, prior.id))
 }
 
+
+/**
+ * The note's client must own the asset. Required on asset writes: the actor's own client scope
+ * is not enough (an admin may write every client, but a note filed under one client must never
+ * change another client's device).
+ */
+async function requireAssetForClient(actor: Actor, assetId: unknown, clientId: unknown) {
+  if (typeof clientId !== "string" || !clientId) throw new BffError(400, "invalid", "clientId is required")
+  const c = await requireClient(actor, clientId)
+  const a = await requireAsset(actor, assetId)
+  if (a.location.clientId !== c.id) throw new BffError(422, "wrong_client_asset", "Asset does not belong to this client")
+  return a
+}
+
 export async function updateAsset(actor: Actor, args: any) {
   const opId = requireIdempotencyKey(args.idempotencyKey)
   const source = parseSource(args.source)
   const patch = sanitizeAssetFields(args.patch ?? {}, "update")
   return once(actor, opId, async () => {
-    const a = await requireAsset(actor, args.assetId)
+    const a = await requireAssetForClient(actor, args.assetId, args.clientId)
     if (!sameInstant(args.baseUpdatedAt, a.updatedAt)) {
       throw new BffError(409, "conflict", "The asset changed in DocHub since you reviewed it", { current: (await assetDTOs([a]))[0] })
     }
@@ -366,7 +380,7 @@ export async function updateAsset(actor: Actor, args: any) {
 
 export async function linkAsset(actor: Actor, args: any) {
   const source = parseSource(args.source)
-  const a = await requireAsset(actor, args.assetId)
+  const a = await requireAssetForClient(actor, args.assetId, args.clientId)
   const existing = await prisma.auditLog.findFirst({
     where: { action: "note.asset.link", entityId: a.id, metadata: { path: ["source", "noteId"], equals: source.noteId } },
     select: { id: true },
@@ -537,7 +551,7 @@ export async function attachFile(actor: Actor, args: any) {
   if (typeof args.sha256 !== "string" || args.sha256.toLowerCase() !== hash) throw new BffError(400, "sha256_mismatch", "sha256 does not match the decoded bytes")
 
   return once(actor, opId, async () => {
-    const a = await requireAsset(actor, args.assetId)
+    const a = await requireAssetForClient(actor, args.assetId, args.clientId)
     const clientId = a.location.clientId
     const existing = await findSameFile(a.id, buf.length, hash)
     if (existing) {
