@@ -458,6 +458,11 @@ export default function ClientDetailPage() {
   const [showAddAsset, setShowAddAsset] = useState(false)
   const [assetForm, setAssetForm] = useState<Record<string, any>>({ locationId: "", assetTypeId: "", name: "", friendlyName: "", make: "", model: "", serial: "", assetTag: "", ipAddress: "", macAddress: "", vlan: "", switchPort: "", managementUrl: "", splashtopUrl: "", driverUrl: "", rdpEnabled: false, rdpHost: "", rdpPort: "", vncEnabled: false, vncHost: "", vncPort: "", firmwareVersion: "", portCount: "", os: "", ram: "", cpu: "", storageCapacity: "", purchaseDate: "", warrantyExpiry: "", room: "", personId: "", purchaseVendorId: "", notes: "", customFields: {} })
   const [savingAsset, setSavingAsset] = useState(false)
+  // Photos staged on the New-asset form; uploaded as attachments once the asset exists.
+  const [assetPhotos, setAssetPhotos] = useState<File[]>([])
+  const [assetPhotoErr, setAssetPhotoErr] = useState<string | null>(null)
+  const assetCameraRef = useRef<HTMLInputElement>(null)
+  const assetPhotoPickRef = useRef<HTMLInputElement>(null)
   const [editingAsset, setEditingAsset] = useState<string | null>(null)
   const [assetEditForm, setAssetEditForm] = useState<any>({})
   const [savingAssetEdit, setSavingAssetEdit] = useState(false)
@@ -1553,6 +1558,13 @@ export default function ClientDetailPage() {
     setAssetEditForm({ name: asset.name, friendlyName: asset.friendlyName ?? "", make: asset.make ?? "", model: asset.model ?? "", serial: asset.serial ?? "", assetTag: asset.assetTag ?? "", ipAddress: asset.ipAddress ?? "", macAddress: asset.macAddress ?? "", vlan: asset.vlan ?? "", switchPort: asset.switchPort ?? "", room: asset.room ?? "", managementUrl: asset.managementUrl ?? "", splashtopUrl: asset.splashtopUrl ?? "", driverUrl: asset.driverUrl ?? "", firmwareVersion: asset.firmwareVersion ?? "", portCount: asset.portCount ?? "", os: asset.os ?? "", ram: asset.ram ?? "", cpu: asset.cpu ?? "", storageCapacity: asset.storageCapacity ?? "", purchaseDate: asset.purchaseDate ? asset.purchaseDate.slice(0, 10) : "", warrantyExpiry: asset.warrantyExpiry ? asset.warrantyExpiry.slice(0, 10) : "", endOfLife: asset.endOfLife ? asset.endOfLife.slice(0, 10) : "", endOfSupport: asset.endOfSupport ? asset.endOfSupport.slice(0, 10) : "", leaseEnd: asset.leaseEnd ? asset.leaseEnd.slice(0, 10) : "", cost: asset.cost != null ? (asset.cost / 100).toFixed(2) : "", notes: asset.notes ?? "", assetTypeId: asset.assetTypeId ?? "", status: asset.status, personId: asset.personId ?? "", rdpEnabled: asset.rdpEnabled, rdpHost: asset.rdpHost ?? "", rdpPort: asset.rdpPort ?? "", vncEnabled: asset.vncEnabled, vncHost: asset.vncHost ?? "", vncPort: asset.vncPort ?? "" })
   }
 
+  function addAssetPhotos(files: File[]) {
+    const MAX = 100 * 1024 * 1024 // matches MAX_SIZE in lib/files/store.ts
+    const tooBig = files.filter(f => f.size > MAX)
+    setAssetPhotoErr(tooBig.length ? `${tooBig.map(f => f.name).join(", ")} is over 100 MB` : null)
+    setAssetPhotos(p => [...p, ...files.filter(f => f.size <= MAX)])
+  }
+
   async function saveAsset() {
     if (!assetForm.locationId || !assetForm.name.trim()) return
     setSavingAsset(true)
@@ -1564,6 +1576,20 @@ export default function ClientDetailPage() {
       })
       if (res.ok) {
         const newAsset = await res.json()
+        let failed = 0
+        for (const photo of assetPhotos) {
+          const fd = new FormData()
+          fd.append("file", photo)
+          fd.append("entityType", "asset")
+          fd.append("entityId", newAsset.id)
+          const up = await fetch("/api/attachments", { method: "POST", body: fd }).catch(() => null)
+          if (!up || !up.ok) failed++
+        }
+        setAssetPhotos([])
+        if (failed > 0) {
+          // The asset exists; tell the tech before navigating so they can re-add from the asset page.
+          alert(`Asset created, but ${failed} of ${assetPhotos.length} photo(s) failed to upload. Add them again from the asset's Attachments panel.`)
+        }
         router.push(`/assets/${newAsset.id}`)
       }
     } catch {}
@@ -2424,11 +2450,29 @@ export default function ClientDetailPage() {
                     </select>
                   </div>
                 </div>
+                <div style={{ marginBottom: "16px" }}>
+                  <label style={{ fontSize: "13px", color: "var(--color-text-secondary)", display: "block", marginBottom: "6px" }}>Photos</label>
+                  <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
+                    <button type="button" onClick={() => assetCameraRef.current?.click()} className="btn btn-secondary">📷 Take photo</button>
+                    <button type="button" onClick={() => assetPhotoPickRef.current?.click()} className="btn btn-ghost">Choose photos</button>
+                    {assetPhotos.map((f, i) => (
+                      <span key={i} style={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "12px", padding: "3px 8px", borderRadius: "6px", border: "0.5px solid var(--color-border-secondary)", color: "var(--color-text-secondary)", maxWidth: "220px" }}>
+                        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f.name}</span>
+                        <button type="button" aria-label={`Remove ${f.name}`} onClick={() => setAssetPhotos(p => p.filter((_, j) => j !== i))} style={{ background: "none", border: "none", cursor: "pointer", color: "var(--color-text-muted)", padding: 0 }}>✕</button>
+                      </span>
+                    ))}
+                  </div>
+                  {assetPhotoErr && <div style={{ fontSize: "12px", color: "var(--color-text-danger)", marginTop: "4px" }}>{assetPhotoErr}</div>}
+                  <input ref={assetCameraRef} type="file" accept="image/*" capture="environment" style={{ display: "none" }}
+                    onChange={e => { const fs = Array.from(e.target.files ?? []); addAssetPhotos(fs); e.target.value = "" }} />
+                  <input ref={assetPhotoPickRef} type="file" accept="image/*" multiple style={{ display: "none" }}
+                    onChange={e => { const fs = Array.from(e.target.files ?? []); addAssetPhotos(fs); e.target.value = "" }} />
+                </div>
                 <div style={{ display: "flex", gap: "8px" }}>
                   <button onClick={saveAsset} disabled={savingAsset} className="btn btn-primary">
                     {savingAsset ? "Saving..." : "Create asset"}
                   </button>
-                  <button onClick={() => setShowAddAsset(false)} className="btn btn-ghost">Cancel</button>
+                  <button onClick={() => { setShowAddAsset(false); setAssetPhotos([]); setAssetPhotoErr(null) }} className="btn btn-ghost">Cancel</button>
                 </div>
               </div>
             )}

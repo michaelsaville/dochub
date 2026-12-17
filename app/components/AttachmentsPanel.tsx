@@ -54,6 +54,9 @@ export default function AttachmentsPanel({ entityType, entityId, compact, flexFi
   const [err, setErr] = useState<string | null>(null)
   const [previewing, setPreviewing] = useState<PreviewFile | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
+  const cameraRef = useRef<HTMLInputElement>(null)
+  // Show "Take photo" unless the caller restricted the picker to non-image types.
+  const allowsImages = !accept || /image\//.test(accept)
   const previewable = items.filter(canPreview)
 
   useEffect(() => {
@@ -84,6 +87,7 @@ export default function AttachmentsPanel({ entityType, entityId, compact, flexFi
     } finally {
       setUploading(false)
       if (inputRef.current) inputRef.current.value = ""
+      if (cameraRef.current) cameraRef.current.value = ""
     }
   }
 
@@ -104,6 +108,23 @@ export default function AttachmentsPanel({ entityType, entityId, compact, flexFi
         <div style={{ fontSize: 13, fontWeight: 500 }}>
           Attachments {items.length > 0 && <span style={{ color: "var(--color-text-muted)" }}>({items.length})</span>}
         </div>
+        <div style={{ display: "flex", gap: 6 }}>
+        {allowsImages && (
+          <button
+            onClick={() => cameraRef.current?.click()}
+            disabled={uploading}
+            title="Opens the camera on a phone or tablet; a file picker on desktop"
+            style={{
+              fontSize: 12, padding: "4px 10px", borderRadius: 6,
+              border: "0.5px solid var(--color-border-secondary)",
+              background: "var(--color-background-primary)",
+              color: "var(--color-text-primary)", cursor: "pointer",
+              opacity: uploading ? 0.6 : 1,
+            }}
+          >
+            📷 Take photo
+          </button>
+        )}
         <button
           onClick={() => inputRef.current?.click()}
           disabled={uploading}
@@ -117,6 +138,20 @@ export default function AttachmentsPanel({ entityType, entityId, compact, flexFi
         >
           {uploading ? "Uploading..." : "+ Upload"}
         </button>
+        </div>
+        {allowsImages && (
+          <input
+            ref={cameraRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            style={{ display: "none" }}
+            onChange={(e) => {
+              const f = e.target.files?.[0]
+              if (f) upload(f)
+            }}
+          />
+        )}
         <input
           ref={inputRef}
           type="file"
